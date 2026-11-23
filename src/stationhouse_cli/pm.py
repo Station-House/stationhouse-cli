@@ -223,7 +223,9 @@ def render_list(data: dict, project: str, unclaimed: bool = False) -> None:
     if reviewing:
         print(dim("Review one: stationhouse task review <n> --approve | --request-changes \"<note>\""))
         return
-    print(dim("Claim one: stationhouse claim <number>.  More: stationhouse task <number>"))
+    # Claiming a template (STA-379) starts the member's own copy of it.
+    copy = " (a Template: you get your own copy)" if any(t.get("template") for t in rows) else ""
+    print(dim(f"Claim one: stationhouse claim <number>{copy}.  More: stationhouse task <number>"))
     if not data.get("narrowed") and not unclaimed:
         print(dim("Only the open ones: stationhouse tasks --state unclaimed (or stationhouse unclaimed)"))
 
