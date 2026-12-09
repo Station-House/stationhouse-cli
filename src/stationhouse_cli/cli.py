@@ -15,7 +15,7 @@ from importlib import resources
 from pathlib import Path
 
 from . import (__version__, activity_log, chat, config, design, discussions, email_switches, explore as explore_mod, following, gate, inbox, leads, pm,
-               projects, research, sessions, sources, traces, train, updates, upgrade, versioncheck, wizard, work)
+               projects, research, sessions, sources, today_feed, traces, train, updates, upgrade, versioncheck, wizard, work)
 from .auth import (AuthError, DeviceLoginUnavailable, WrongCodeError, current_credentials, device_login,
                    is_platform_page, login, login_with_email_code, normalize_email, request_email_code, sign_out)
 from .client import ApiError, NotFound, SignInRequired, UpgradeRequired, request, signed_in
@@ -391,6 +391,24 @@ def cmd_research(args):
     """Our Research (STA-354): the week's research write-ups, newest first. No sign-in needed where the
     server has public reading on; where it's off, a signed-out caller is asked to sign in."""
     _emit(args, research.fetch(args.project), research.render)
+
+
+def cmd_experiments(args):
+    """The experiment cards (STA-529), newest first: the past 7 days unless --days says otherwise (0: all).
+    `feature <card-id>` / `unfeature <card-id>`: a project's lead features it on Today (two at a time)."""
+    if args.action in ("feature", "unfeature"):
+        if not args.target:
+            print(f"Usage: stationhouse experiments {args.action} <card-id>", file=sys.stderr)
+            return 2
+        _emit(args, today_feed.set_featured(args.target, args.action == "feature"), today_feed.render_featured)
+        return 0
+    days = args.days or None
+    _emit(args, today_feed.fetch_experiments(days, args.project), lambda d: today_feed.render_experiments(d, days))
+
+
+def cmd_feed(args):
+    """Today's two rows (STA-529): News for you and Trending from Stationhouse."""
+    _emit(args, today_feed.fetch_feed(), today_feed.render_feed)
 
 
 def cmd_mine(args):
@@ -1775,6 +1793,12 @@ def build_parser():
     an.add_argument("--all", action="store_true", help="list every announcement")
     rs = add("research", cmd_research, "Our Research: the week's research write-ups (discussions, PRs, experiments), newest first")
     rs.add_argument("--project", help="only this project (its id or slug)")
+    ex = add("experiments", cmd_experiments, "experiment cards, newest first: the past 7 days by default; a lead can feature one on Today")
+    ex.add_argument("action", nargs="?", choices=["list", "feature", "unfeature"], help="list (default), or feature / unfeature a card on Today")
+    ex.add_argument("target", nargs="?", metavar="card-id", help="with feature or unfeature: the card's id")
+    ex.add_argument("--days", type=int, default=7, help="the past N days (0: all of them)")
+    ex.add_argument("--project", help="only this project (its id or slug)")
+    add("feed", cmd_feed, "Today's rows: News for you and Trending from Stationhouse")
     pr = project(add("prs", cmd_prs, "open PRs waiting for a review (not your own), unreviewed first"))
     pr.add_argument("--limit", type=int, default=10)
     for name, help in (("join", "join a project: you work on it, and you follow it too"),

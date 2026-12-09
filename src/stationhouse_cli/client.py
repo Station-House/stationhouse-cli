@@ -58,6 +58,8 @@ VISITOR_READS = re.compile(
     rf"|tasks(?:/unclaimed|/{_SEG}/(?:context|people))?"
     r"|prs"
     r"|research"
+    r"|experiments/cards"
+    r"|feed"
     r")/?$"
 )
 
