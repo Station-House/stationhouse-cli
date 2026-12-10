@@ -15,7 +15,7 @@ from importlib import resources
 from pathlib import Path
 
 from . import (__version__, activity_log, chat, config, design, discussions, email_switches, explore as explore_mod, following, gate, inbox, leads, pm,
-               projects, research, sessions, sources, today_feed, traces, train, updates, upgrade, versioncheck, wizard, work)
+               projects, research, sessions, share as share_mod, sources, today_feed, traces, train, updates, upgrade, versioncheck, wizard, work)
 from .auth import (AuthError, DeviceLoginUnavailable, WrongCodeError, current_credentials, device_login,
                    is_platform_page, login, login_with_email_code, normalize_email, request_email_code, sign_out)
 from .client import ApiError, NotFound, SignInRequired, UpgradeRequired, request, signed_in
@@ -404,6 +404,22 @@ def cmd_experiments(args):
         return 0
     days = args.days or None
     _emit(args, today_feed.fetch_experiments(days, args.project), lambda d: today_feed.render_experiments(d, days))
+
+
+def cmd_share(args):
+    """Share your experiment (STA-583): a results file (CSV/JSON) or figure (PNG/SVG) from your PR, or on
+    its own, published as a public page and experiment card right away; run again, it updates them.
+    Without a file, the branch's committed results file is shared; without --pr, the branch's PR. --mine lists yours."""
+    if args.mine:
+        _emit(args, share_mod.mine(), share_mod.render_mine)
+        return 0
+    try:
+        data = share_mod.share(args.file, pr=args.pr, template=args.template, title=args.title, project=args.project, task=args.task)
+    except share_mod.ShareError as e:
+        print(e, file=sys.stderr)
+        return 2
+    _emit(args, data, share_mod.render)
+    return 0
 
 
 def cmd_feed(args):
@@ -1798,6 +1814,14 @@ def build_parser():
     ex.add_argument("target", nargs="?", metavar="card-id", help="with feature or unfeature: the card's id")
     ex.add_argument("--days", type=int, default=7, help="the past N days (0: all of them)")
     ex.add_argument("--project", help="only this project (its id or slug)")
+    sh = add("share", cmd_share, "share your experiment: a results file or figure from your PR becomes a public page and experiment card right away")
+    sh.add_argument("file", nargs="?", help="a .csv/.tsv/.json results file or a .png/.svg figure (default: the one your branch adds)")
+    sh.add_argument("--pr", metavar="REF", help="the PR: its link, owner/name#12, or #12 (default: your branch's PR)")
+    sh.add_argument("--template", choices=list(share_mod.TEMPLATES), help="how a results file is drawn (default: picked from its columns)")
+    sh.add_argument("--title", help="the page's and card's title (default: the PR's title, or the file's name)")
+    sh.add_argument("--project", help="project id (default: the PR's repo's project)")
+    sh.add_argument("--task", help="the task it's for, in that project")
+    sh.add_argument("--mine", action="store_true", help="list the experiments you've shared")
     add("feed", cmd_feed, "Today's rows: News for you and Trending from Stationhouse")
     pr = project(add("prs", cmd_prs, "open PRs waiting for a review (not your own), unreviewed first"))
     pr.add_argument("--limit", type=int, default=10)
