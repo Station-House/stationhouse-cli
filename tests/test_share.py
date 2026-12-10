@@ -8,7 +8,8 @@ from stationhouse_cli import cli, share
 
 SHARE = "/api/v1/experiments/share"
 MINE = "/api/v1/me/experiments"
-ANSWER = {"cardId": "share/github:station-house/marin-neuron-hunt#12", "link": "https://spacesheep.dev/@station/lr", "experimentsUrl": "https://stationhouse.ai/experiments",
+ANSWER = {"cardId": "share/github:station-house/marin-neuron-hunt#12", "stationhouseUrl": "https://stationhouse.ai/e/0123456789abcdef",
+          "link": "https://spacesheep.dev/@station/lr", "experimentsUrl": "https://stationhouse.ai/experiments",
           "provenance": "open-pr", "queued": False, "updated": False, "commented": True, "pr": "https://github.com/Station-House/marin-neuron-hunt/pull/12"}
 
 
@@ -57,8 +58,10 @@ def test_share_finds_the_branchs_results_and_its_pr(api, signed_in, capsys, tmp_
     body = api.calls[0]["body"]
     assert body == {"fileName": "lr.csv", "data": "lr,loss\n0.1,2\n", "repo": "github:Station-House/marin-neuron-hunt", "branch": "lr-sweep", "headOwner": "alice"}
     assert api.calls[0]["headers"].get("Authorization", "").startswith("Bearer ")
-    assert "Shared (Open PR): https://spacesheep.dev/@station/lr" in out
-    assert "Commented on https://github.com/Station-House/marin-neuron-hunt/pull/12" in out
+    assert "Shared (Open PR): https://stationhouse.ai/e/0123456789abcdef" in out
+    assert "  Page: https://spacesheep.dev/@station/lr" in out
+    assert "  Commented on https://github.com/Station-House/marin-neuron-hunt/pull/12" in out
+    assert out.index("https://stationhouse.ai/e/0123456789abcdef") < out.index("https://spacesheep.dev/@station/lr")
 
 
 def test_share_a_figure_with_pr_template_and_title(api, signed_in, capsys, tmp_path, monkeypatch):
@@ -71,7 +74,7 @@ def test_share_a_figure_with_pr_template_and_title(api, signed_in, capsys, tmp_p
     assert body["figure"] == {"contentType": "image/png", "data": base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()}
     assert body["pr"] == "#12" and "branch" not in body
     assert (body["template"], body["title"], body["projectId"]) == ("compare", "Plot", "marin-neuron-atlas")
-    assert "Updated (Open PR)" in out
+    assert "Updated (Open PR): https://stationhouse.ai/e/0123456789abcdef" in out
 
 
 def test_share_reports_queued(api, signed_in, capsys, tmp_path):
@@ -79,10 +82,12 @@ def test_share_reports_queued(api, signed_in, capsys, tmp_path):
     f.write_text('[{"a": 1}]')
     api.routes[("POST", SHARE)] = (201, {**ANSWER, "queued": True, "link": None, "provenance": "contributor-upload", "pr": None})
     code, out, _ = run(capsys, "share", str(f), "--json")
-    assert code == 0 and json.loads(out)["queued"] is True
+    parsed = json.loads(out)
+    assert code == 0 and parsed["queued"] is True and parsed["stationhouseUrl"] == "https://stationhouse.ai/e/0123456789abcdef"
     lines = []
-    share.render({**ANSWER, "queued": True, "file": "r.json"}, out=lines.append)
-    assert lines[1].startswith("queued:")
+    share.render({**ANSWER, "queued": True, "link": None, "file": "r.json"}, out=lines.append)
+    assert lines[1] == "Queued (Open PR): https://stationhouse.ai/e/0123456789abcdef"
+    assert "publish on its own" in lines[2]
 
 
 def test_share_needs_a_file(capsys, signed_in, tmp_path, monkeypatch):
@@ -95,8 +100,17 @@ def test_share_needs_a_file(capsys, signed_in, tmp_path, monkeypatch):
 
 
 def test_share_mine(api, signed_in, capsys):
-    api.routes[("GET", MINE)] = (200, {"experiments": [{"cardId": "c", "projectId": "marin-neuron-atlas", "title": "LR sweep", "date": "2026-12-09T00:00:00Z",
-                                                        "provenance": "merged-pr", "pageUrl": "https://spacesheep.dev/@station/lr", "prUrl": None, "queued": False}]})
+    rows = [
+        {"cardId": "c", "slug": "0123456789abcdef", "projectId": "marin-neuron-atlas", "title": "LR sweep", "date": "2026-12-09T00:00:00Z",
+         "provenance": "merged-pr", "stationhouseUrl": "https://stationhouse.ai/e/0123456789abcdef", "pageUrl": "https://spacesheep.dev/@station/lr", "prUrl": None, "queued": False},
+        {"cardId": "q", "slug": "fedcba9876543210", "projectId": "marin-neuron-atlas", "title": "Queued run", "date": "2026-12-10T00:00:00Z",
+         "provenance": "open-pr", "stationhouseUrl": "https://stationhouse.ai/e/fedcba9876543210", "pageUrl": None, "prUrl": None, "queued": True},
+    ]
+    api.routes[("GET", MINE)] = (200, {"experiments": rows})
     code, out, _ = run(capsys, "share", "--mine")
     assert code == 0
     assert "2026-12-09 · marin-neuron-atlas · Merged in PR" in out and "LR sweep" in out
+    assert "https://stationhouse.ai/e/0123456789abcdef" in out
+    assert "https://stationhouse.ai/e/fedcba9876543210 (queued)" in out
+    code, out, _ = run(capsys, "share", "--mine", "--json")
+    assert code == 0 and json.loads(out)["experiments"][0]["stationhouseUrl"] == "https://stationhouse.ai/e/0123456789abcdef"

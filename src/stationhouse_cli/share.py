@@ -111,15 +111,17 @@ def share(file=None, pr=None, template=None, title=None, project=None, task=None
 
 def render(data: dict, out=print) -> None:
     label = PROVENANCE.get(data.get("provenance", ""), data.get("provenance", ""))
+    primary = data.get("stationhouseUrl") or data.get("link") or data.get("experimentsUrl") or ""
     out(f"Sharing {data.get('file')}")
     if data.get("queued"):
-        out(f"queued: spacesheep's new pages for this hour are used up; it's published as soon as there's room ({label}).")
-        out(f"  It'll be on {data.get('experimentsUrl')}")
+        out(f"Queued ({label}): {primary}")
+        out("  spacesheep's new pages for this hour are used up; it'll publish on its own in a few minutes.")
         return
-    out(f"{'Updated' if data.get('updated') else 'Shared'} ({label}): {data.get('link')}")
+    out(f"{'Updated' if data.get('updated') else 'Shared'} ({label}): {primary}")
+    if data.get("link") and data.get("link") != primary:
+        out(f"  Page: {data['link']}")
     if data.get("pr"):
         out(f"  {'Commented on' if data.get('commented') else 'PR:'} {data['pr']}")
-    out(f"  On Station House: {data.get('experimentsUrl')}")
 
 
 def mine() -> dict:
@@ -133,7 +135,8 @@ def render_mine(data: dict, out=print) -> None:
         return
     for e in rows:
         label = PROVENANCE.get(e.get("provenance", ""), "")
-        state = "queued" if e.get("queued") else e.get("pageUrl") or ""
+        url = e.get("stationhouseUrl") or e.get("pageUrl") or ""
+        state = f"{url} (queued)" if e.get("queued") and url else "queued" if e.get("queued") else url
         out(f"{(e.get('date') or '')[:10]} · {e.get('projectId', '')} · {label}")
         out(f"  {e.get('title', '')}")
         out(f"  {state}")
