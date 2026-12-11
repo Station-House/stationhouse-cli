@@ -114,3 +114,101 @@ def test_share_mine(api, signed_in, capsys):
     assert "https://stationhouse.ai/e/fedcba9876543210 (queued)" in out
     code, out, _ = run(capsys, "share", "--mine", "--json")
     assert code == 0 and json.loads(out)["experiments"][0]["stationhouseUrl"] == "https://stationhouse.ai/e/0123456789abcdef"
+
+
+def test_share_external_html_outside_git(api, signed_in, capsys, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    page = tmp_path / "page.html"
+    page.write_text("<!doctype html><html><body><h1>Hi</h1></body></html>")
+    ext_answer = {
+        **ANSWER,
+        "cardId": "share/external/abcd1234abcd1234/my-page",
+        "provenance": "external",
+        "commented": False,
+        "pr": None,
+    }
+    api.routes[("POST", SHARE)] = (201, ext_answer)
+    code, out, err = run(capsys, "share", str(page), "--project", "marin-neuron-atlas", "--title", "My Page")
+    assert code == 0, err
+    body = api.calls[0]["body"]
+    assert "repo" not in body and "branch" not in body and "pr" not in body
+    assert body["projectId"] == "marin-neuron-atlas"
+    assert body["title"] == "My Page"
+    assert body["files"] == [{"path": "index.html", "contentType": "text/html", "data": base64.b64encode(page.read_bytes()).decode()}]
+    assert "Shared (External experiment): https://stationhouse.ai/e/0123456789abcdef" in out
+
+
+def test_share_external_folder_with_cover_and_update(api, signed_in, capsys, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    bundle = tmp_path / "demo"
+    (bundle / "assets").mkdir(parents=True)
+    (bundle / "index.html").write_text("<html><body><script src='assets/app.js'></script></body></html>")
+    (bundle / "assets" / "app.js").write_text("console.log(1)")
+    (bundle / "assets" / "style.css").write_text("body{margin:0}")
+    (bundle / "assets" / "fig.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    cover = tmp_path / "cover.png"
+    cover.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    ext_answer = {**ANSWER, "provenance": "external", "commented": False, "pr": None}
+    api.routes[("POST", SHARE)] = (201, ext_answer)
+    code, _, err = run(capsys, "share", str(bundle), "--project", "marin-neuron-atlas", "--title", "Demo", "--cover", str(cover))
+    assert code == 0, err
+    body = api.calls[0]["body"]
+    assert [f["path"] for f in body["files"]] == ["assets/app.js", "assets/fig.png", "assets/style.css", "index.html"]
+    assert body["cover"]["contentType"] == "image/png"
+
+    api.routes[("POST", SHARE)] = (200, {**ext_answer, "updated": True})
+    code, out, err = run(capsys, "share", str(bundle), "--update", "0123456789abcdef")
+    assert code == 0, err
+    assert api.calls[1]["body"]["update"] == "0123456789abcdef"
+    assert "Updated (External experiment): https://stationhouse.ai/e/0123456789abcdef" in out
+
+
+def test_share_external_client_limits(capsys, signed_in, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    # Missing index.html
+    no_index = tmp_path / "no_index"
+    no_index.mkdir()
+    (no_index / "app.js").write_text("1")
+    code, _, err = run(capsys, "share", str(no_index), "--project", "marin-neuron-atlas", "--title", "T")
+    assert code == 2 and "index.html" in err
+
+    # Disallowed extension
+    bad_ext = tmp_path / "bad_ext"
+    bad_ext.mkdir()
+    (bad_ext / "index.html").write_text("<h1>x</h1>")
+    (bad_ext / "run.sh").write_text("echo hi")
+    code, _, err = run(capsys, "share", str(bad_ext), "--project", "marin-neuron-atlas", "--title", "T")
+    assert code == 2 and "not allowed" in err
+
+    # Too many files (> 50)
+    many = tmp_path / "many"
+    many.mkdir()
+    (many / "index.html").write_text("<h1>x</h1>")
+    for i in range(50):
+        (many / f"f{i}.js").write_text("1")
+    code, _, err = run(capsys, "share", str(many), "--project", "marin-neuron-atlas", "--title", "T")
+    assert code == 2 and "50" in err
+
+    # Missing title and project
+    page = tmp_path / "p.html"
+    page.write_text("<h1>x</h1>")
+    code, _, err = run(capsys, "share", str(page), "--project", "marin-neuron-atlas")
+    assert code == 2 and "--title" in err
+    monkeypatch.setattr(share.projects, "chosen", lambda flag=None: flag)
+    code, _, err = run(capsys, "share", str(page), "--title", "T")
+    assert code == 2 and "--project" in err
+
+
+def test_share_report_posts_to_report_route(monkeypatch, capsys):
+    seen = []
+
+    def fake_request(method, path, body=None, member_only=False):
+        seen.append((method, path, body, member_only))
+        return {"ok": True}
+
+    monkeypatch.setattr(share, "request", fake_request)
+    code, out, err = run(capsys, "share", "--report", "layer-40-sweep", "--reason", "broken link")
+    assert code == 0, err
+    assert seen == [("POST", "/api/v1/experiments/shares/layer-40-sweep/report", {"reason": "broken link"}, True)]
+    assert "Reported" in out

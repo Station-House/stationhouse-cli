@@ -407,14 +407,32 @@ def cmd_experiments(args):
 
 
 def cmd_share(args):
-    """Share your experiment (STA-583): a results file (CSV/JSON) or figure (PNG/SVG) from your PR, or on
-    its own, published as a public page and experiment card right away; run again, it updates them.
-    Without a file, the branch's committed results file is shared; without --pr, the branch's PR. --mine lists yours."""
+    """Share your experiment (STA-583, STA-593): a results file (CSV/JSON), figure (PNG/SVG), or HTML
+    page/folder from your PR or on its own, published as a public page and experiment card right away;
+    run again, it updates them. Without a file, the branch's committed results file is shared; without
+    --pr, the branch's PR. --mine lists yours; --report <slug> reports a shared page."""
     if args.mine:
         _emit(args, share_mod.mine(), share_mod.render_mine)
         return 0
+    if args.report:
+        try:
+            data = share_mod.report(args.report, reason=args.reason)
+        except share_mod.ShareError as err:
+            print(f"Error: {err}", file=sys.stderr)
+            return 2
+        _emit(args, data, share_mod.render_report)
+        return 0
     try:
-        data = share_mod.share(args.file, pr=args.pr, template=args.template, title=args.title, project=args.project, task=args.task)
+        data = share_mod.share(
+            args.file,
+            pr=args.pr,
+            template=args.template,
+            title=args.title,
+            project=args.project,
+            task=args.task,
+            cover=args.cover,
+            update=args.update,
+        )
     except share_mod.ShareError as e:
         print(e, file=sys.stderr)
         return 2
@@ -1814,14 +1832,18 @@ def build_parser():
     ex.add_argument("target", nargs="?", metavar="card-id", help="with feature or unfeature: the card's id")
     ex.add_argument("--days", type=int, default=7, help="the past N days (0: all of them)")
     ex.add_argument("--project", help="only this project (its id or slug)")
-    sh = add("share", cmd_share, "share your experiment: a results file or figure from your PR becomes a public page and experiment card right away")
-    sh.add_argument("file", nargs="?", help="a .csv/.tsv/.json results file or a .png/.svg figure (default: the one your branch adds)")
+    sh = add("share", cmd_share, "share your experiment: a results file, figure, or HTML page/folder becomes a public page and experiment card right away")
+    sh.add_argument("file", nargs="?", help="a .csv/.tsv/.json results file, a .png/.svg figure, or an .html file or folder with index.html (default: the one your branch adds)")
     sh.add_argument("--pr", metavar="REF", help="the PR: its link, owner/name#12, or #12 (default: your branch's PR)")
     sh.add_argument("--template", choices=list(share_mod.TEMPLATES), help="how a results file is drawn (default: picked from its columns)")
-    sh.add_argument("--title", help="the page's and card's title (default: the PR's title, or the file's name)")
-    sh.add_argument("--project", help="project id (default: the PR's repo's project)")
+    sh.add_argument("--title", help="the page's and card's title (required for external HTML pages; default: the PR's title or file name)")
+    sh.add_argument("--project", help="project id (default: the PR's repo's project, or `project use` for external pages)")
     sh.add_argument("--task", help="the task it's for, in that project")
+    sh.add_argument("--cover", metavar="FILE", help="optional PNG or SVG cover image for the card (SVG must have no text)")
+    sh.add_argument("--update", metavar="SLUG", help="update an existing shared experiment in place by its slug")
     sh.add_argument("--mine", action="store_true", help="list the experiments you've shared")
+    sh.add_argument("--report", metavar="SLUG", help="report a shared experiment page to the Station House team")
+    sh.add_argument("--reason", help="with --report: why you're reporting it")
     add("feed", cmd_feed, "Today's rows: News for you and Trending from Stationhouse")
     pr = project(add("prs", cmd_prs, "open PRs waiting for a review (not your own), unreviewed first"))
     pr.add_argument("--limit", type=int, default=10)
