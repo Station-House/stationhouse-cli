@@ -212,3 +212,32 @@ def test_share_report_posts_to_report_route(monkeypatch, capsys):
     assert code == 0, err
     assert seen == [("POST", "/api/v1/experiments/shares/layer-40-sweep/report", {"reason": "broken link"}, True)]
     assert "Reported" in out
+
+
+def test_share_edit_title_and_visibility(api, signed_in, capsys):
+    card_id = ANSWER["cardId"]
+    api.routes[("PATCH", SHARE)] = (200, {"id": card_id, "title": "Lower LR halves loss", "visibility": "project", "pageUrl": "https://spacesheep.dev/@station/lr"})
+    code, out, _ = run(capsys, "share", "--edit", card_id, "--title", "Lower LR halves loss", "--visibility", "project")
+    assert code == 0
+    assert api.calls[0]["method"] == "PATCH"
+    assert api.calls[0]["path"] == SHARE
+    assert api.calls[0]["body"] == {"id": card_id, "title": "Lower LR halves loss", "visibility": "project"}
+    assert f"Updated {card_id} (Project): Lower LR halves loss" in out
+    assert "https://spacesheep.dev/@station/lr" in out
+
+    # Visibility-only update omits title so the server preserves it.
+    api.calls.clear()
+    api.routes[("PATCH", SHARE)] = (200, {"id": card_id, "title": "Lower LR halves loss", "visibility": "link-only", "pageUrl": "https://spacesheep.dev/@station/lr"})
+    code, out, _ = run(capsys, "share", "--edit", card_id, "--visibility", "link-only", "--json")
+    assert code == 0
+    assert api.calls[0]["body"] == {"id": card_id, "visibility": "link-only"}
+    assert json.loads(out)["visibility"] == "link-only"
+
+    # Missing both --title and --visibility fails cleanly without calling the API.
+    api.calls.clear()
+    code, _, err = run(capsys, "share", "--edit", card_id)
+    assert code == 2 and "Provide --title and/or --visibility" in err and api.calls == []
+
+    # --visibility without --edit is rejected.
+    code, _, err = run(capsys, "share", "--visibility", "link-only")
+    assert code == 2 and "--edit" in err and api.calls == []

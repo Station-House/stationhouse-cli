@@ -407,10 +407,10 @@ def cmd_experiments(args):
 
 
 def cmd_share(args):
-    """Share your experiment (STA-583, STA-593): a results file (CSV/JSON), figure (PNG/SVG), or HTML
+    """Share your experiment (STA-583, STA-584, STA-593): a results file (CSV/JSON), figure (PNG/SVG), or HTML
     page/folder from your PR or on its own, published as a public page and experiment card right away;
     run again, it updates them. Without a file, the branch's committed results file is shared; without
-    --pr, the branch's PR. --mine lists yours; --report <slug> reports a shared page."""
+    --pr, the branch's PR. --mine lists yours; --edit <card-id> updates title/visibility; --report <slug> reports a shared page."""
     if args.mine:
         _emit(args, share_mod.mine(), share_mod.render_mine)
         return 0
@@ -422,6 +422,17 @@ def cmd_share(args):
             return 2
         _emit(args, data, share_mod.render_report)
         return 0
+    if args.edit:
+        try:
+            data = share_mod.edit(args.edit, title=args.title, visibility=args.visibility)
+        except share_mod.ShareError as e:
+            print(e, file=sys.stderr)
+            return 2
+        _emit(args, data, share_mod.render_edit)
+        return 0
+    if args.visibility:
+        print("--visibility is used with --edit <card-id>", file=sys.stderr)
+        return 2
     try:
         data = share_mod.share(
             args.file,
@@ -1841,6 +1852,8 @@ def build_parser():
     sh.add_argument("--task", help="the task it's for, in that project")
     sh.add_argument("--cover", metavar="FILE", help="optional PNG or SVG cover image for the card (SVG must have no text)")
     sh.add_argument("--update", metavar="SLUG", help="update an existing shared experiment in place by its slug")
+    sh.add_argument("--edit", metavar="card-id", help="edit an existing shared experiment's title or visibility (with --title / --visibility)")
+    sh.add_argument("--visibility", choices=list(share_mod.VISIBILITIES), help="with --edit: who sees it (link-only, project, or public)")
     sh.add_argument("--mine", action="store_true", help="list the experiments you've shared")
     sh.add_argument("--report", metavar="SLUG", help="report a shared experiment page to the Station House team")
     sh.add_argument("--reason", help="with --report: why you're reporting it")

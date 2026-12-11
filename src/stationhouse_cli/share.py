@@ -14,6 +14,8 @@ from .client import request
 DATA = (".csv", ".tsv", ".json")
 FIGURES = {".png": "image/png", ".svg": "image/svg+xml"}
 TEMPLATES = ("sweep", "compare", "before-after", "table")
+VISIBILITIES = ("link-only", "project", "public")
+VISIBILITY_LABELS = {"link-only": "Link only", "project": "Project", "public": "Public"}
 PROVENANCE = {
     "open-pr": "Open PR",
     "merged-pr": "Merged in PR",
@@ -241,6 +243,24 @@ def report(slug: str, *, reason: str | None = None) -> dict:
 
 def render_report(data: dict, out=print) -> None:
     out("Reported to the Station House team.")
+
+
+def edit(card_id: str, title=None, visibility=None) -> dict:
+    if not title and not visibility:
+        raise ShareError("Provide --title and/or --visibility.")
+    body = {"id": card_id}
+    if title is not None:
+        body["title"] = title
+    if visibility is not None:
+        body["visibility"] = visibility
+    return request("PATCH", "/api/v1/experiments/share", body=body, member_only=True) or {}
+
+
+def render_edit(data: dict, out=print) -> None:
+    vis = VISIBILITY_LABELS.get(data.get("visibility", ""), data.get("visibility", ""))
+    out(f"Updated {data.get('id', '')} ({vis}): {data.get('title', '')}")
+    if data.get("pageUrl"):
+        out(f"  {data['pageUrl']}")
 
 
 def mine() -> dict:
