@@ -181,13 +181,6 @@ def render_preview(update: dict, out=print) -> None:
     out("")
 
 
-def preview_title(text: str) -> str:
-    for line in (text or "").splitlines():
-        if line.strip():
-            return line.strip().lstrip("#").strip().strip("*_").strip()
-    return ""
-
-
 # --- Activity (STA-296) ---------------------------------------------------------------------------
 
 FILTERS = ("updates", "tasks", "posts", "milestones", "hf-github")
