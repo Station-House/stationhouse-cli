@@ -22,7 +22,6 @@ MIN_ANSWER = 40
 VIAS = ("mcp-elicit", "web", "cli-tty")
 
 MARKER_LINE = re.compile(r"^\s*Design-Session:\s*ds_[A-Za-z0-9]+\s*$")
-MARKER = re.compile(r"Design-Session:\s*(ds_[A-Za-z0-9]{22})\b")
 
 
 def normalize(text: str) -> str:
@@ -34,11 +33,6 @@ def normalize(text: str) -> str:
 
 def design_hash(text: str) -> str:
     return hashlib.sha256(normalize(text).encode("utf-8")).hexdigest()
-
-
-def marker_in(text: str) -> str | None:
-    m = MARKER.search(text or "")
-    return m.group(1) if m else None
 
 
 # --- which repo ---------------------------------------------------------------------------------
