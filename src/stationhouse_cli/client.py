@@ -74,7 +74,8 @@ def signed_in() -> bool:
     return load_credentials() is not None
 
 
-def request(method: str, path: str, body: dict | None = None, query: dict | None = None, member_only: bool = False):
+def request(method: str, path: str, body: dict | None = None, query: dict | None = None, member_only: bool = False,
+            timeout: float | None = None):
     """Call the Station House API as the signed-in member. The access token authorizes the call; for a
     Cognito sign-in, the ID token lets the platform read the member's verified email (the device
     sign-in's token carries it itself). Identity is never taken from the body.
@@ -100,7 +101,7 @@ def request(method: str, path: str, body: dict | None = None, query: dict | None
                                  headers=headers)
     try:
         try:
-            with auth.open_url(req, TIMEOUT) as r:  # a redirect to another server isn't followed
+            with auth.open_url(req, timeout or TIMEOUT) as r:  # a redirect to another server isn't followed
                 return json.loads(r.read() or "null")
         except urllib.error.HTTPError as e:
             try:

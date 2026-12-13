@@ -51,6 +51,16 @@
     "login": [],
     "logout": [],
     "mcp": [],
+    "message": [
+      "block",
+      "confirm",
+      "discard",
+      "draft",
+      "drafts",
+      "report",
+      "unblock"
+    ],
+    "messages": [],
     "milestone": [
       "add",
       "delete",

@@ -14,7 +14,7 @@ from datetime import datetime
 from importlib import resources
 from pathlib import Path
 
-from . import (__version__, activity_log, chat, config, design, discussions, email_switches, explore as explore_mod, following, gate, inbox, leads, pm,
+from . import (__version__, activity_log, chat, config, design, discussions, email_switches, explore as explore_mod, following, gate, inbox, leads, messages, pm,
                projects, research, sessions, share as share_mod, sources, today_feed, traces, train, updates, upgrade, versioncheck, wizard, work)
 from .auth import (AuthError, DeviceLoginUnavailable, WrongCodeError, current_credentials, device_login,
                    is_platform_page, login, login_with_email_code, normalize_email, request_email_code, sign_out)
@@ -520,6 +520,108 @@ def cmd_inbox(args):
             title = (request("GET", projects.project_path(args.project)) or {}).get("project", {}).get("title")
         title = title or args.project
     inbox.render(data, everything=args.all, project_title=title, kind=args.kind)
+
+
+def _messages_cmd(fn):
+    """A messages command: while the platform has them off (a 404), it says so and exits cleanly."""
+    def run(args):
+        try:
+            return fn(args)
+        except messages.Unavailable:
+            _emit(args, {"available": False, "message": messages.UNAVAILABLE}, lambda d: print(d["message"]))
+            return 0
+    run.__name__ = fn.__name__
+    return run
+
+
+def _typing_person() -> bool:
+    """Both ends are a terminal: someone is there to answer y/N, not an agent's Bash."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _ask_to_send(to: str) -> bool:
+    return input(f"Send this to {to}? [y/N] ").strip().lower() in ("y", "yes")
+
+
+def _show_and_send(raw: dict) -> bool:
+    """Shows the draft, asks y/N and sends exactly the version shown. If it was edited meanwhile (409), shows the
+    new text and asks again. True once sent; False on no."""
+    while True:
+        d = messages.safe_draft(raw)
+        messages.render_draft(d)
+        if not _ask_to_send(d["recipient"]):
+            return False
+        try:
+            messages.send(raw.get("id"), raw.get("version"))
+        except messages.Changed:
+            print(messages.CHANGED)
+            raw = messages.find_draft(raw["id"])
+            continue
+        print(f"Sent to {d['recipient']}.")
+        return True
+
+
+@_messages_cmd
+def cmd_messages(args):
+    """Direct messages (STA-598): your conversations, newest first; open <n|@handle> reads one and marks it read."""
+    if args.action == "open":
+        if not args.target:
+            raise ApiError("Which one? stationhouse messages open <number|@handle>  (see `stationhouse messages`)")
+        _emit(args, messages.read(args.target, args.before), messages.render_thread)
+        return
+    _emit(args, messages.threads(), messages.render_threads)
+
+
+@_messages_cmd
+def cmd_message_draft(args):
+    """Saves a draft. Only a person at a terminal can send it here (y/N); anywhere else it stays a draft."""
+    saved = messages.draft(args.handle, " ".join(args.text), args.ref)
+    raw, url = saved.get("draft") or {}, saved.get("confirmUrl")
+    if not raw.get("id"):
+        raise ApiError("The platform didn't say which draft it saved, so nothing can be sent from here. "
+                       "See stationhouse message drafts.")
+    d = messages.safe_draft(raw)
+    if args.json or not _typing_person():
+        _emit(args, {**saved, "draft": d, "sent": False, "confirmUrl": messages.confirm_url(d["id"], url),
+                     "confirmCommand": messages.confirm_command(d["id"])},
+              lambda _: (messages.render_draft(d), print(messages.saved_line(d["id"], url))))
+        return
+    if not _show_and_send(raw):
+        print(messages.saved_line(d["id"], url))
+
+
+@_messages_cmd
+def cmd_message_confirm(args):
+    """Sends a draft once the person at the terminal says y. Refuses without one, so an agent can't confirm."""
+    if not _typing_person():
+        raise ApiError("`message confirm` sends only when you type y at a terminal, so run it yourself in one, "
+                       f"or send it at {messages.drafts_url()}.")
+    if not _show_and_send(messages.find_draft(args.draft_id)):
+        print("Not sent. The draft is still there: stationhouse message drafts")
+
+
+@_messages_cmd
+def cmd_message_drafts(args):
+    _emit(args, {"drafts": [messages.safe_draft(d) for d in messages.drafts()]}, lambda d: messages.render_drafts(d["drafts"]))
+
+
+@_messages_cmd
+def cmd_message_discard(args):
+    _emit(args, messages.discard(args.draft_id), lambda _: print(f"Discarded draft {args.draft_id}."))
+
+
+@_messages_cmd
+def cmd_message_block(args):
+    on = args.message_cmd == "block"
+    who = messages.handle(args.handle)
+    _emit(args, messages.block(who, on), lambda _: print(
+        f"Blocked @{who}: they can't message you." if on else f"Unblocked @{who}."))
+
+
+@_messages_cmd
+def cmd_message_report(args):
+    _emit(args, messages.report(args.message_id, " ".join(args.reason)),
+          lambda _: print(f"Reported message {args.message_id}. An admin will read it."))
 
 
 def cmd_join_follow(args):
@@ -1816,6 +1918,28 @@ def build_parser():
     ib.add_argument("--all", action="store_true", help="Earlier (read) items too; with `read`, marks every unread one read")
     ib.add_argument("--kind", help="only this kind: " + ", ".join(inbox.KINDS))
     ib.add_argument("--last", action="store_true", help="with `unread`: undo the last Mark read")
+    ms = add("messages", cmd_messages, "your direct messages, newest first; open <n|@handle> reads one")
+    ms.add_argument("action", nargs="?", choices=["list", "open"], default="list")
+    ms.add_argument("target", nargs="?", metavar="n|@handle", help="with open: the conversation's number in the list, or @handle")
+    ms.add_argument("--before", metavar="cursor", help="with open: the older messages (the cursor its last page printed)")
+    mg = sub.add_parser("message", help="write a direct message (a draft only a person sends), see drafts, block or report: "
+                                        "message @handle \"text\"")
+    msub = mg.add_subparsers(dest="message_cmd", required=True)
+    md = add("draft", cmd_message_draft, "save a draft to @handle; at a terminal it asks y/N before sending (also `message @handle \"text\"`)",
+             under=msub)
+    md.add_argument("handle", metavar="@handle")
+    md.add_argument("text", nargs="+")
+    md.add_argument("--ref", action="append", metavar="kind:<id>|kind:<https url>",
+                    help="link a task, pr, experiment or page, e.g. task:12 or pr:https://… (up to 5)")
+    add("confirm", cmd_message_confirm, "send one of your drafts, after you type y (in a terminal only)",
+        under=msub).add_argument("draft_id", metavar="draft-id")
+    add("drafts", cmd_message_drafts, "your drafts waiting to be sent", under=msub)
+    add("discard", cmd_message_discard, "drop a draft", under=msub).add_argument("draft_id", metavar="draft-id")
+    for name, help in (("block", "stop @handle messaging you"), ("unblock", "let @handle message you again")):
+        add(name, cmd_message_block, help, under=msub).add_argument("handle", metavar="@handle")
+    rp = add("report", cmd_message_report, "report a message to the admins", under=msub)
+    rp.add_argument("message_id", metavar="message-id")
+    rp.add_argument("reason", nargs="+")
     ds = project(add("discussions", cmd_discussions, "the community's (or a project's) discussions: list, show, new, reply, discard, follow"))
     ds.add_argument("action", nargs="?", metavar="scope|action",
                     help="`community` or a project id to list; or show <id>, new <scope>, reply <id>, discard <id> (your own draft), follow|unfollow <scope>")
@@ -2112,13 +2236,24 @@ def _task_show(parser, argv):
     return argv
 
 
+def _message_draft(parser, argv):
+    """`message @ada "text"` is `message draft @ada "text"`, as `task 12` is `task show 12`."""
+    lead = next((i for i, a in enumerate(argv) if a != "--json"), len(argv))
+    rest = argv[lead:]
+    if len(rest) >= 2 and rest[0] == "message" and not rest[1].startswith("-"):
+        message = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction)).choices["message"]  # noqa: SLF001
+        if rest[1] not in _command_names(message):
+            return [*argv[:lead], "message", "draft", *rest[1:]]
+    return argv
+
+
 def _parse(parser, argv, questions=True):
     """Commands run as commands; anything else a person types is a question for the assistant.
     `stationhouse who add-question` is the `who` command; `stationhouse who is working on the scorer?`
     and `stationhouse what should I do next` are questions. A near-miss like `claimm x` is an error,
     not a question, so a typo never quietly goes to the assistant. questions=False (a /command typed
     in the chat) parses strictly."""
-    argv = _task_show(parser, argv)
+    argv = _message_draft(parser, _task_show(parser, argv))
     if not questions or not argv or argv[0].startswith("-"):
         return parser.parse_args(argv)
     if argv[0] == "help":
@@ -2152,7 +2287,9 @@ def _sign_in_to(args) -> str:
         return f"{args.cmd} " + (f"page {page}" if page else (getattr(args, "project_id", None) or "this project"))
     return {
         cmd_claim: f"claim {task}", cmd_release: f"release {task}", cmd_assign: f"assign {task}",
-        cmd_mine: "see your tasks", cmd_inbox: "see your inbox",
+        cmd_mine: "see your tasks", cmd_inbox: "see your inbox", cmd_messages: "read your messages",
+        cmd_message_draft: "write a message", cmd_message_confirm: "send a message", cmd_message_drafts: "see your drafts",
+        cmd_message_discard: "discard a draft", cmd_message_block: "block or unblock someone", cmd_message_report: "report a message",
         cmd_neuron_claim: f"claim {neuron}", cmd_neuron_release: f"release {neuron}", cmd_neuron_mine: "see your neurons",
         cmd_task_create: "propose a subtask", cmd_task_request: "request a task",
         cmd_task_proposals: "review proposals", cmd_task_approve: "approve a proposal", cmd_task_reject: "reject a proposal",

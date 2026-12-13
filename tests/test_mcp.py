@@ -153,4 +153,5 @@ def test_there_is_no_tool_for_submitting_answers():
     async def run():
         async with Client(mcp_server.build_server()) as client:
             return [t.name for t in (await client.list_tools()).tools]
-    assert sorted(anyio.run(run)) == ["design_finalize", "design_start", "design_status", "design_submit_round"]
+    assert sorted(anyio.run(run)) == ["design_finalize", "design_start", "design_status", "design_submit_round",
+                                      "discard_draft", "draft_message", "list_messages", "read_thread", "send_draft"]

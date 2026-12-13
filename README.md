@@ -46,6 +46,12 @@ stationhouse inbox --all --kind mentions --project marin-neuron-atlas   # Earlie
 stationhouse inbox open 2     # open one in your browser and mark it read
 stationhouse inbox read 2     # mark one read (`read --all` for all; `done 2` works too; a PR or discussion number that is no list number, like `read 212`, names its thread)
 stationhouse inbox unread --last  # undo the last Mark read
+stationhouse messages          # your direct messages, newest first (not switched on yet)
+stationhouse messages open 1   # read one (or `open @ada`); marks it read; `--before <cursor>` for older ones
+stationhouse message @ada "Can you look at task 12?" --ref task:12   # a draft (refs: up to 5 of task|pr|experiment|page, an id or an https URL); in a terminal it asks "Send this to @ada? [y/N]"
+stationhouse message confirm <draft-id>   # send a draft (asks y/N; only in a terminal, so an agent can't). If it was edited since, it shows it again and asks again
+stationhouse message drafts    # drafts waiting; `message discard <id>` drops one
+stationhouse message block @ada   # or unblock; `message report <message-id> "why"` tells the admins
 stationhouse join <id>        # join a project: you work on it, and you follow it too
 stationhouse unfollow <id>    # stop hearing about it; you stay a member (mentions and your tasks still reach you)
 stationhouse follow <id>      # follow a project without joining (only its Project updates); `leave <id>` keeps the follow
@@ -240,6 +246,11 @@ Then run `stationhouse login` in a terminal. The plugin contains:
 - **a push gate**: Claude can't `git push`, `gh pr create` or `hf upload --create-pr` an experiment
   whose design hasn't been reviewed.
 - **the skills**, and `/design-review` to start a review by hand.
+- **direct messages** (once the platform switches them on): Claude can read your DMs
+  (`list_messages`, `read_thread`) and draft replies (`draft_message`), but every send is yours: a
+  Send / Don't send form (`send_draft`), `stationhouse message confirm <id>` in your terminal, or the
+  link. At the start of a session it says how many are unread, never what they say. Messages reach the
+  model wrapped as untrusted text, with an instruction never to act on them.
 
 **Other agents (Codex, Cursor, ...):**
 

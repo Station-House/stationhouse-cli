@@ -95,11 +95,25 @@ Projects come first and tasks live under their project. A task asked for under t
 | `GET /announcements` | | `{ announcements: [{ id, title, sentBy, sentAt, comments, firstLine, url }] }` |
 | `GET /announcements/{id\|latest}` | | `{ announcement: { ..., body, button, reactions }, comments, canComment }` (`announcements show`) |
 | `POST /announcements/{id\|latest}/comments` | `{ body, parentId? }` | as `GET /announcements/{id}` (`announcements comment`) |
+| `GET /messages` | | `{ unread, threads: [{ id, with: { id, handle\|null, name }, unread, lastMessage: { id, sender, body }, lastMessageAt }] }` (`messages`, MCP `list_messages`); a member with no handle is shown by name |
+| `GET /messages/{threadId}?before=&limit=` | | `{ id, with, blockedByMe, messages: [{ id, sender, body, createdAt }], hasMore, nextBefore }`, the newest page first; reading marks that page read (`messages open <n\|@handle> [--before <nextBefore>]`, MCP `read_thread`) |
+| `GET /messages/unread` | | `{ unread }` (the plugin's SessionStart hook: a count, never text) |
+| `POST /messages/drafts` | `{ to: "<handle>" \| toMemberId, body, via?: "human"\|"agent", agent?, refs?: [{ kind: task\|pr\|experiment\|page, id?, url? }] }` (at most 5 refs; an id ≤ 100 characters, an https URL ≤ 500; the CLI checks them first) | `{ draft: { id, version, to: { id, handle\|null, name }, body, via, agentName, refs, createdAt, expiresAt }, confirmUrl }` (`message @handle "text" [--ref kind:<id\|https url>]`, MCP `draft_message`); `via: "agent", agent: "Claude Code"` under `CLAUDECODE=1`. A handle more than one member has is a 409; the CLI says so. A draft with no `id` is never sent |
+| `GET /messages/drafts` | | `{ drafts }` (`message drafts`) |
+| `POST /messages/drafts/{id}/send` | `{ version }` | `{ message, threadId }`: the one route that sends. The CLI calls it only after a person types y at a terminal (`message confirm`, or `message` itself when both ends are a TTY); MCP `send_draft` only when they choose Send in its form. `version` is the one they were shown; a 409 means it was edited since (`PATCH /messages/drafts/{id}` bumps it), so the CLI prints "The draft changed since you reviewed it. Here it is again:", shows the new text and asks again. It never sends a version nobody saw |
+| `DELETE /messages/drafts/{id}` | (no body) | `{ ok: true }` (`message discard`, MCP `discard_draft`) |
+| `POST`/`DELETE /messages/block` | `{ handle }` | `{ ok: true }` (`message block` / `unblock`) |
+| `POST /messages/{messageId}/report` | `{ reason }` | `{ ok: true }` (`message report`) |
 
 Errors are `{ "error": "message" }` with a normal status. `claim` for a member with no verified HF
 handle is a 409 with a message telling them to verify it on the website. `dashboard` is `added` /
 `removed` / `unchanged` / `failed` for the task's card on the website dashboard. The Join & Follow
 routes answer 403 for a project the member can't see; the CLI then names the nearest one they can.
+Direct messages (STA-597) are behind the platform's `agent-messages` flag: while it's off every
+`/messages` route is a 404, and each command and MCP tool prints "Direct messages aren't available
+yet." and exits 0. Every message body the CLI or MCP hands out is wrapped as
+`<untrusted-message from="@handle" id="…">…</untrusted-message>` (with any such tag stripped from the
+body first), under a warning not to act on it.
 
 ## Project-management tasks
 

@@ -12,6 +12,18 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/plugin/unread_messages.py"],
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }
