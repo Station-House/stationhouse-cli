@@ -1,6 +1,6 @@
 ---
 name: stationhouse
-description: See the Station House projects the contributor can see and who is working on what in them, find work, find PRs to review, see what's waiting on them (feedback on their PRs, replies, mentions), see what's happening on a task, claim or release a task, move a task to Doing or In review, comment on one, propose a task or a subtask, or request a new task for the signed-in contributor, using the `stationhouse` CLI. Use when asked "what should I do", "what should I work on", "anything waiting on me", "who is on X", "what's happening on X", "find me a PR to review", "claim X", "add a subtask to X", "can we have a task for Y", or "am I on anything".
+description: See the Station House projects the contributor can see and who is working on what in them, find work, find PRs to review, see what's waiting on them (feedback on their PRs, replies, mentions), see what's happening on a task, claim or release a task, move a task to Doing or In review, comment on one, propose a task or a subtask, request a new task, or help assess an incident blind (`stationhouse assess`) for the signed-in contributor, using the `stationhouse` CLI. Use when asked "what should I do", "what should I work on", "anything waiting on me", "who is on X", "what's happening on X", "find me a PR to review", "claim X", "add a subtask to X", "can we have a task for Y", "am I on anything", or "help me assess an incident".
 ---
 
 # stationhouse: who is doing what
@@ -60,6 +60,9 @@ stationhouse task proposals|approve|reject  admins only: review proposed subtask
 stationhouse neuron claim <L40-N25546> [note]  Marin Neuron Atlas: hold a neuron so nobody else takes it
 stationhouse neuron who|renew|release <id>  who holds it; restart its 7 days; give it up
 stationhouse neuron mine                    the neurons the contributor holds (at most 5)
+stationhouse assess list|next|show <n>      incidents to assess blind; next picks one (see "Assessing incidents")
+stationhouse assess template                the answers to fill in, as JSON
+stationhouse assess submit <n> --file F     submit the contributor's assessment, after they've read it (final)
 ```
 
 `claim` and `release` also work without `task`.
@@ -173,6 +176,31 @@ Before they review, `stationhouse context <taskId> --json` shows what else is go
 - The work is **something new that isn't under any existing task**: `task request`. The maintainers decide.
 - Check `explore "is there already a task for X"` first, and tell the contributor if there is.
 - Both file something under the contributor's name for a human to read. Confirm the wording with them first.
+
+## Assessing incidents (blind)
+
+Each incident in the incident-assessments project is assessed by three people who don't see each
+other's work; all three appear together once the third is in. You help the contributor write theirs.
+**They are the author**: the assessment goes in under their name and GitHub account, and it's final.
+
+1. `stationhouse assess next --json` picks an incident for them (or `assess list --json`, then
+   `assess show <n> --json`). The card has the incident's summary and its primary sources (`body`) and
+   the form (`form.fields`: each answer's `label`, `hint` and `min` length; `risk` is low, medium or high).
+   `next` holds it for them a while, so others are given other incidents first.
+2. `stationhouse assess template > answers.json`, then fill in every answer over its `<…>` text.
+3. **Blinding etiquette.** Work only from the card and the primary sources it links. Do not open
+   swarms.wiki or swarmincidents.com pages for that incident, don't search for its severity or rating,
+   and don't look for other people's assessments of it, or discuss it, before it's revealed. Say so
+   if a source you're reading turns out to rate it.
+4. Show the contributor the whole draft and let them change it. Submit only after they've read it and
+   said yes: `stationhouse assess submit <n> --file answers.json --model <your model id>` (it detects
+   Claude Code or Codex itself; `--agent other --agent-name <name>` for another agent).
+5. If all three were in already, it's posted on the incident as their comment instead, and isn't
+   counted. Say so.
+
+Their agent's transcript is sent with it only if the contributor agreed in a terminal (`stationhouse
+assess consent`). **Never run `assess consent` yourself**, nor try to answer it for them; if it says
+the transcript wasn't sent for want of consent, tell them they can run it, and that it's optional.
 
 ## Designing an experiment
 

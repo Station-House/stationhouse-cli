@@ -15,6 +15,14 @@
     "agents-md": [],
     "announcements": [],
     "ask": [],
+    "assess": [
+      "consent",
+      "list",
+      "next",
+      "show",
+      "submit",
+      "template"
+    ],
     "assign": [],
     "chat": [],
     "claim": [],

@@ -6,6 +6,7 @@ import getpass
 import http.client
 import io
 import json
+import re
 import shutil
 import ssl
 import sys
@@ -14,7 +15,7 @@ from datetime import datetime
 from importlib import resources
 from pathlib import Path
 
-from . import (__version__, activity_log, chat, config, design, discussions, email_switches, explore as explore_mod, following, gate, inbox, leads, messages, pm,
+from . import (__version__, activity_log, assess, chat, config, design, discussions, email_switches, explore as explore_mod, following, gate, inbox, leads, messages, pm,
                projects, research, sessions, share as share_mod, sources, today_feed, traces, train, updates, upgrade, versioncheck, wizard, work)
 from .auth import (AuthError, DeviceLoginUnavailable, WrongCodeError, current_credentials, device_login,
                    is_platform_page, login, login_with_email_code, normalize_email, request_email_code, sign_out)
@@ -1597,6 +1598,111 @@ def cmd_design_attach_trace(args):
     return 0
 
 
+# --- incident assessments -----------------------------------------------------------------------
+
+NO_CONSENT = ("Transcript not sent: your human hasn't agreed to share agent transcripts. They can agree, in a terminal: "
+              "stationhouse assess consent")
+UUID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+
+
+def cmd_assess_list(args):
+    _emit(args, assess.listing(), assess.render_list)
+
+
+def cmd_assess_next(args):
+    data = assess.pick_next()
+
+    def human(d):
+        if not d.get("incident"):
+            print("No incident is waiting for you right now: you've assessed or can't assess the rest.")
+            return
+        assess.render_card(d["incident"])
+        print(pm.dim(f"\nIt's yours for {d.get('holdMinutes', 120)} minutes: others' `next` gives them other incidents first "
+                     "(they can still open this one).", sys.stdout))
+    _emit(args, data, human)
+
+
+def cmd_assess_show(args):
+    _emit(args, {"incident": assess.show(args.task_id)}, lambda d: assess.render_card(d["incident"]))
+
+
+def cmd_assess_template(args):
+    form = assess.listing().get("form") or {}
+    skeleton = assess.template(form)
+    if args.json:
+        print(json.dumps({"form": form, "answers": skeleton}, indent=2))
+    else:
+        print(json.dumps(skeleton, indent=2, ensure_ascii=False))
+
+
+def cmd_assess_consent(args):
+    if args.withdraw:
+        assess.set_consent(False)
+        _emit(args, {"consent": None}, lambda _d: print("Withdrawn: no more transcripts go with your assessments."))
+        return 0
+    if not assess.typing_person():
+        # An agent's shell is never a terminal: only the human agrees, by typing it themselves.
+        raise ApiError("Agreeing to share transcripts needs your yes in a terminal. Run this in a terminal window yourself.")
+    print(assess.CONSENT_TEXT)
+    if input("\nShare the transcripts of agents that help with your assessments? [y/N] ").strip().lower() in ("y", "yes"):
+        assess.set_consent(True)
+        print("Thanks: from now on each assessment you submit here sends its transcript.")
+    else:
+        assess.set_consent(False)
+        print("Not shared. Your assessments go in without transcripts.")
+    return 0
+
+
+def _assess_trace(args, res: dict) -> dict:
+    """The transcript for a counted assessment, only with the human's consent; never fails the submission."""
+    if args.no_trace:
+        return {"sent": False, "reason": "--no-trace"}
+    agreed = assess.consent()
+    if agreed is None and assess.typing_person() and not args.json:
+        print("\n" + assess.CONSENT_TEXT)
+        yes = input("\nShare the transcripts of agents that help with your assessments? [y/N] ").strip().lower() in ("y", "yes")
+        assess.set_consent(yes)
+        agreed = assess.consent()
+    if agreed is None:
+        print(NO_CONSENT, file=sys.stderr)
+        return {"sent": False, "reason": "no-consent"}
+    mine = (res.get("assessment") or {}).get("mine") or {}
+    task = args.task_id
+    needles = [task] if re.match(UUID, task) else [f"assess submit {task}", f"assess show {task}"]
+    try:
+        task_id = assess.show(task).get("taskId")
+    except ApiError:
+        task_id = None
+    if task_id and task_id not in needles:
+        needles.append(task_id)
+    trace = assess.send_trace(mine.get("id", ""), needles, Path(".").resolve(), agreed)
+    if not trace["sent"]:
+        print(f"The transcript wasn't stored: {trace['reason']}", file=sys.stderr)
+    return trace
+
+
+def cmd_assess_submit(args):
+    answers = assess.read_answers(args.file)
+    agent = args.agent or assess.detect_agent()
+    res = assess.submit(args.task_id, answers, agent, args.agent_name, args.model)
+    out = dict(res)
+    if res.get("status") == "submitted":
+        out["trace"] = _assess_trace(args, res)
+
+    def human(d):
+        view = d.get("assessment") or {}
+        if d.get("status") == "posted-as-comment":
+            print(f"All {view.get('needed', 3)} assessments were in already, so yours was posted on the incident as your comment. "
+                  "It isn't counted.")
+            return
+        print("Submitted. It's final.")
+        assess.render_view(view)
+        trace = d.get("trace") or {}
+        if trace.get("sent"):
+            print(f"Transcript sent ({trace.get('bytes', 0)} bytes gzipped, {trace.get('redaction', {}).get('secrets', 0)} keys/tokens/emails removed).")
+    _emit(args, out, human)
+
+
 # --- project updates (STA-287) -------------------------------------------------------------------
 
 def _update_project(args) -> str:
@@ -2138,6 +2244,24 @@ def build_parser():
     g.add_argument("--hook", action="store_true", help="run as a Claude Code PreToolUse hook (tool call on stdin)")
     g.add_argument("--pre-push", nargs="?", const="", default=None, metavar="REMOTE_URL", help="run as a git pre-push hook")
 
+    asx = sub.add_parser("assess", help="incident assessments: three people assess each blind; your coding agent can help")
+    asub = asx.add_subparsers(dest="assess_cmd", required=True)
+    add("list", cmd_assess_list, "the incidents, how far along each is, and which you can assess", under=asub)
+    add("next", cmd_assess_next, "pick an incident for you to assess (the one closest to its reveal), and hold it a while", under=asub)
+    add("show", cmd_assess_show, "an incident's card: what happened, its sources, and where its assessments stand",
+        under=asub).add_argument("task_id", metavar="task", help="its number (12) or id")
+    add("template", cmd_assess_template, "print the answers to fill in, as JSON, each with its hint", under=asub)
+    asb = add("submit", cmd_assess_submit, "submit your assessment of an incident (final); after the third, it's posted as a comment",
+              under=asub)
+    asb.add_argument("task_id", metavar="task", help="its number (12) or id")
+    asb.add_argument("--file", required=True, help="the answers as JSON (from `assess template`), or - for stdin")
+    asb.add_argument("--agent", choices=assess.AGENTS, help="the coding agent that helped (default: the one this runs under, if any)")
+    asb.add_argument("--agent-name", help="the agent's name, if it's another one (e.g. Cursor)")
+    asb.add_argument("--model", help="the model it ran, e.g. claude-opus-5-5")
+    asb.add_argument("--no-trace", action="store_true", help="don't send the agent's transcript with this one")
+    add("consent", cmd_assess_consent, "in a terminal: agree (or not) to send your agent's transcript with your assessments",
+        under=asub).add_argument("--withdraw", action="store_true", help="stop sending transcripts")
+
     act = project(add("activity", cmd_activity, "a project's updates and what happened: tasks completed, posts, milestones"))
     act.add_argument("project_id", nargs="?", metavar="project", help="the project (default: the one you work in)")
     only = act.add_mutually_exclusive_group()
@@ -2303,6 +2427,9 @@ def _sign_in_to(args) -> str:
         cmd_activity: f"see the activity in {project}", cmd_update_latest: f"read the latest update in {project}",
         cmd_update_show: f"read update {update}", cmd_update_post: f"post an update to {project}",
         cmd_update_edit: f"edit update {update}", cmd_update_delete: f"delete update {update}",
+        # Incident assessments: the project is members' (admins', while it's admin-only) alone.
+        cmd_assess_list: "see the incidents", cmd_assess_next: "pick an incident", cmd_assess_show: f"see incident {task}",
+        cmd_assess_template: "get the assessment form", cmd_assess_submit: f"assess incident {task}",
     }.get(args.fn, "do that")
 
 
