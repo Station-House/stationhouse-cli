@@ -1663,8 +1663,11 @@ def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
         task_id = mine.get("taskId") or args.task_id
         number = args.task_id if args.task_id.lstrip("#").isdigit() else None
         if number is None:
-            # Named by its id: its number, for an `assess show 12` that opened it.
-            number = (assess.show(task_id) or {}).get("number")
+            # Named by its id: its number, for an `assess show 12` that opened it (by its id alone if that can't be read).
+            try:
+                number = (assess.show(task_id) or {}).get("number")
+            except ApiError:
+                number = None
         incident = assess.Incident(task_id, number)
         trace = assess.send_trace(assessment_id, incident, agent, session_id, Path(".").resolve(), consent["version"])
         if not trace["sent"]:

@@ -691,3 +691,16 @@ def test_every_commitment_in_the_fixtures_recomputes_from_its_own_fields():
     assert len(revealed) == 3
     for a in revealed:
         assert commitment(a) == a["provenance"]["commitment"]
+
+
+def test_submitted_by_its_id_it_looks_up_the_number_and_without_it_goes_by_the_id_alone(agreed, capsys, answers_file, work, monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    # The session submitted it by number (`assess submit 1`): its number comes from `assess show <id>`.
+    write_log(log_path("claude-code", Path.home(), work), claude_session())
+    assert run(capsys, "assess", "submit", TASK, "--file", answers_file)[0] == 0
+    assert calls(agreed, "GET", f"{BASE}/{TASK}") and sent_text(agreed)[0]
+    # When the number can't be read, only the id names it: that session's `assess submit 1` isn't found.
+    agreed.calls.clear()
+    agreed.routes[("GET", f"{BASE}/{TASK}")] = (503, {"error": "down"})
+    code, _, err = run(capsys, "assess", "submit", TASK, "--file", answers_file)
+    assert code == 0 and "no coding agent's session log here has this incident's `assess submit`" in err
