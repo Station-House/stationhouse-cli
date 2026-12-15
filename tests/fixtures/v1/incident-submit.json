@@ -22,7 +22,7 @@
         "antiNovelty": "Root: antiNovelty xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
         "openQuestions": "Root: openQuestions xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
       },
-      "submittedAt": "2026-11-07T09:00:00.000Z",
+      "submittedAt": "2026-12-15T09:00:00.000Z",
       "provenance": {
         "via": "cli",
         "agent": "claude-code",

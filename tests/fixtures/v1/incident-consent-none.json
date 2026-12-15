@@ -1,6 +1,6 @@
 {
   "consent": null,
   "current": false,
-  "version": "incident-trace-consent-v1",
+  "version": "incident-trace-consent-v2",
   "url": "http://localhost/preferences#agent-transcripts"
 }
