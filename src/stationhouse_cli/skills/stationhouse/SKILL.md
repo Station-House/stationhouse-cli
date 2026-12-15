@@ -203,7 +203,10 @@ Their agent's transcript goes with the assessment only if **the contributor** ag
 their browser (`stationhouse assess consent` prints whether they have, and the page). **You never give
 that consent, and can't**: don't open that page for them, click it, or try to set it any other way. If
 `submit` says the transcript wasn't attached for want of consent, pass on the page it names and say
-it's optional; the assessment is in either way.
+it's optional; the assessment is in either way. What's sent is only the stretch from your `assess next`
+or `assess show` of that incident to its `assess submit` (run both yourself, in this session), and of
+it only what you and the contributor wrote to each other: no tool calls or their output. Finish one
+incident before opening another: work on two at once sends no transcript.
 
 ## Designing an experiment
 

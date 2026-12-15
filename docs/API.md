@@ -199,7 +199,7 @@ the people those routes name (tasks' owners, offers, proposers, a task's `people
 
 The incident-assessments project's incidents are assessed blind, three people each; nobody reads any
 assessment until all three are in. While the project is admin-only, every one of these is a 404
-`Unknown project.` for anyone else (401 signed out).
+`Unknown project.` for anyone else (401 signed out). None of them records CLI usage.
 
 | Method + path | Body | Response | Command |
 |---|---|---|---|
@@ -208,23 +208,28 @@ assessment until all three are in. While the project is admin-only, every one of
 | `GET /incidents/{task}` | | `{ incident: card }`; `{task}` is the number or the id | `assess show <task>` |
 | `POST /incidents/{task}/assessment` | `{ answers, agent?, agentName?, model? }` | 201 `{ status: "submitted", counted: true, assessment }` (its `mine` carries the commitment), or 200 `{ status: "posted-as-comment", counted: false, commentId, assessment }` when all three were in already | `assess submit <task> --file F [--agent A] [--agent-name N] [--model M] [--no-trace]` |
 | `GET /incidents/trace-consent` | | `{ consent: { version, agreedAt } \| null, current, version, url }` | `assess consent` (read-only), and `assess submit` before a transcript |
-| `POST /incidents/assessments/{id}/trace` | `{ agent, consentVersion, redaction, gzipBase64 }` | 201 `{ traceId, bytes, serverScrubbed, model }`; 403 `{ code: "traceConsentRequired", consentUrl }` without the human's consent; 409 once it has one; 503 `{ code: "traceStorageUnavailable" }` where transcripts aren't stored | after `assess submit`, with consent |
+| `POST /incidents/assessments/{id}/trace` | `{ agent, consentVersion, redaction, gzipBase64 }` (`redaction`: at most 32 whole counts) | 201 `{ traceId, bytes, serverScrubbed, model }`; 400 `{ code: "invalidRedaction" }`; 403 `{ code: "traceConsentRequired", consentUrl }` without the human's consent; 409 once it has one (`traceUploadInProgress` while another upload of it is); 503 `{ code: "traceStorageUnavailable" }` where transcripts aren't stored | after `assess submit`, with consent |
 
 `assess submit` refuses a file still holding the template's `<…>` text before sending anything. Its
 `--agent` defaults to the agent it runs under: Claude Code (`CLAUDECODE=1`; `CLAUDE_CODE_SESSION_ID`
 names its session), Codex (`CODEX_SANDBOX`), else the first of `claude`, `codex`, `agy` (Antigravity)
-or `pi` among the processes above it (up to 20, by executable name); else `none`. After a counted
+or `pi` among the processes above it (up to 20, by executable name); else `none`. With `--agent
+claude-code` under Claude Code, its named session is still used. After a counted
 submission it prints the assessment's id and commitment first (to stderr with `--json`), then sends
 the agent's transcript only if `GET /incidents/trace-consent` says the human agreed to the current
 version: they do that on the site, in their browser (`url`), never from the CLI, which neither asks
-nor stores anything about it. Without consent, one line on stderr gives that page. The transcript is
-the newest log of the agent it runs under (all four when it can't tell) that mentions the incident by
-its task id or by `assess show|submit <number>` (whole numbers only): exactly Claude Code's named
-session when there is one; Antigravity's conversations in this directory before others; pi's under
-`~/.pi/agent/sessions/--<path>--/`. It's cut from the `assess next`/`assess show` that started it to
-its last mention, and cut down and scrubbed as `design attach-trace` does. Nothing about the
-transcript ever fails the command, Ctrl-C included: it says "Assessment submitted, transcript not
-attached: <why>".
+nor stores anything about it. Without consent, one line on stderr gives that page. `--agent none` (or
+`other`) sends no transcript and looks for none. The transcript is the newest log of the agent it runs
+under (only that harness's; when it can't tell, all four, newest first across them, at most 200) whose
+tool calls include an `assess submit` of the incident (by its task id or number, as a whole token):
+exactly Claude Code's named session when there is one; Antigravity's conversations in this directory
+before others; pi's under `~/.pi/agent/sessions/--<path>--/`. Only the stretch from the latest `assess
+show` of it (or `assess next` whose output was its card) to that `assess submit` goes; `assess list`
+output marks nothing, and with no clear start, or another incident's `next`/`show`/`submit` inside,
+nothing goes. Of the stretch, by an allowlist per harness, only the person's and the agent's message
+text and the model are kept: no tool call, its arguments or output, no thought, no block the harness
+injected. Then keys, tokens and emails are scrubbed. Nothing about the transcript ever fails the
+command, Ctrl-C included: it says "Assessment submitted, transcript not attached: <why>".
 
 ## For your coding agent: building a page for `stationhouse share`
 
