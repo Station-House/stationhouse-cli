@@ -1,0 +1,93 @@
+{
+  "status": "posted-as-comment",
+  "counted": false,
+  "commentIds": [
+    "00000000-0000-4000-8000-000000000011"
+  ],
+  "assessment": {
+    "submitted": 3,
+    "needed": 3,
+    "revealed": true,
+    "mine": null,
+    "blocked": "closed",
+    "assessments": [
+      {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "githubLogin": "root-gh",
+        "answers": {
+          "risk": "medium",
+          "summary": "sub-root: summary xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "strawman": "sub-root: strawman xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "steelman": "sub-root: steelman xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "reproduction": "sub-root: reproduction xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "novelty": "sub-root: novelty xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "antiNovelty": "sub-root: antiNovelty xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "openQuestions": "sub-root: openQuestions xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        "submittedAt": "2026-11-07T09:00:00.000Z",
+        "provenance": {
+          "via": "cli",
+          "agent": "none",
+          "agentName": null,
+          "model": null,
+          "commitmentVersion": 1,
+          "commitmentSalt": "00000001a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+          "commitment": "31fd9d3dd0868a54c454278e8c29edaa951abac0a07442336730cd9e6fc469f6"
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000007",
+        "githubLogin": "ada-gh",
+        "answers": {
+          "risk": "medium",
+          "summary": "sub-ada: summary xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "strawman": "sub-ada: strawman xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "steelman": "sub-ada: steelman xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "reproduction": "sub-ada: reproduction xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "novelty": "sub-ada: novelty xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "antiNovelty": "sub-ada: antiNovelty xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "openQuestions": "sub-ada: openQuestions xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        "submittedAt": "2026-11-07T09:00:00.000Z",
+        "provenance": {
+          "via": "cli",
+          "agent": "none",
+          "agentName": null,
+          "model": null,
+          "commitmentVersion": 1,
+          "commitmentSalt": "00000002a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+          "commitment": "75402222c86f3310b09914dc7f62b8a68408213e277465e372d313f3e166bec8"
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000009",
+        "githubLogin": "bo-gh",
+        "answers": {
+          "risk": "medium",
+          "summary": "sub-bo: summary xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "strawman": "sub-bo: strawman xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "steelman": "sub-bo: steelman xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "reproduction": "sub-bo: reproduction xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "novelty": "sub-bo: novelty xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "antiNovelty": "sub-bo: antiNovelty xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "openQuestions": "sub-bo: openQuestions xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        "submittedAt": "2026-11-07T09:00:00.000Z",
+        "provenance": {
+          "via": "cli",
+          "agent": "none",
+          "agentName": null,
+          "model": null,
+          "commitmentVersion": 1,
+          "commitmentSalt": "00000003a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+          "commitment": "9e5bf3965c0a0f32aa904350a2ba6a9fafe745d8cba3dd48c1fff0814773177c"
+        }
+      }
+    ],
+    "source": {
+      "severity": "high",
+      "basis": "SECRET-BASIS",
+      "url": "https://swarms.wiki/incidents/share/one.html"
+    }
+  }
+}

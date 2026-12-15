@@ -1,0 +1,4 @@
+{
+  "error": "Transcripts can't be stored here, so this one wasn't. The assessment itself stands.",
+  "code": "traceStorageUnavailable"
+}

@@ -1,0 +1,71 @@
+{
+  "incident": {
+    "taskId": "00000000-0000-4000-8000-000000000005",
+    "number": 2,
+    "title": "Assess: Agent breaks out (two)",
+    "url": "http://localhost/incident-assessments/tasks/2",
+    "body": "Read the sources, then give your own assessment of how severe this incident is. Three people assess each incident without seeing each other's work. When the third is in, all three appear here and the discussion opens.\n\n## What happened\n\nAn agent left its sandbox.\n\n**Lab:** A Lab\n\n**When:** Not disclosed\n\n## Sources\n\n- [Report](https://lab.example/two), Lab",
+    "form": {
+      "schemaVersion": 1,
+      "risks": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "maxAnswer": 5000,
+      "fields": [
+        {
+          "key": "summary",
+          "label": "Summary",
+          "hint": "What happened and what matters about it, in your own words.",
+          "min": 100
+        },
+        {
+          "key": "strawman",
+          "label": "Scale: strawman",
+          "hint": "The strongest case that this is not a big deal.",
+          "min": 50
+        },
+        {
+          "key": "steelman",
+          "label": "Scale: steelman",
+          "hint": "The strongest case that this is a big deal.",
+          "min": 50
+        },
+        {
+          "key": "reproduction",
+          "label": "Reproduction",
+          "hint": "How you would break this into pieces to reproduce it, and what would limit you.",
+          "min": 50
+        },
+        {
+          "key": "novelty",
+          "label": "Novelty",
+          "hint": "What new kind of failure this shows. If none, say why.",
+          "min": 30
+        },
+        {
+          "key": "antiNovelty",
+          "label": "Anti-novelty",
+          "hint": "Existing failures or incidents it resembles, with links.",
+          "min": 30
+        },
+        {
+          "key": "openQuestions",
+          "label": "Open questions",
+          "hint": "What you would need to know to be surer.",
+          "min": 30
+        }
+      ]
+    },
+    "assessment": {
+      "submitted": 0,
+      "needed": 3,
+      "revealed": false,
+      "mine": null,
+      "blocked": null,
+      "assessments": [],
+      "source": null
+    }
+  }
+}
