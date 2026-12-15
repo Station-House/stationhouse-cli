@@ -212,7 +212,8 @@ session), and of it only what you and the contributor wrote to each other: no to
 output. Under Claude Code your session's log is found by itself; under Codex, Antigravity or pi, it's
 sent only if the contributor passes its path: `--transcript <session log> --agent <codex|antigravity|pi>`.
 Finish one incident before opening another, and don't run `assess` commands any other way in between:
-anything the CLI can't read for certain sends no transcript.
+anything the CLI can't read for certain sends no transcript. Run the `assess submit` on its own (no
+`cd … &&`, no `#` comment), as your last `assess` command before it returns.
 
 ## Designing an experiment
 
