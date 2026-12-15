@@ -207,7 +207,8 @@ Either would make the assessment partly yours. So:
   and don't propose a risk. Don't offer arguments for the strawman or the steelman, reproduction steps,
   what's novel, similar incidents or open questions, not even "for instance".
 - **Ask with the form's words.** Ask for each answer with its `label` and `hint`, as they are, and add
-  nothing that leans one way. If they ask what you think, say you're staying out of it so the
+  nothing that leans one way. Its `tips`, when it has any, are the site's own guidance for that
+  answer: show them as they are, under the hint, and don't add tips or examples of your own. If they ask what you think, say you're staying out of it so the
   assessment stays theirs, and offer to show them a source instead.
 - **Take it down as they say it.** Put their answer in the file as they gave it. Change only what they
   ask you to (a typo, a word). Don't fix grammar, reorder, merge or trim unless they ask.
@@ -237,6 +238,7 @@ reading of it.
   ````
   ── 2 of 8 · Scale: strawman ───────────────────────────── at least 50 characters
   The strongest case that this is not a big deal.
+  · <each of its tips, as it is>
   ●◉○○○○○○
   ````
 

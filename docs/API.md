@@ -203,7 +203,7 @@ assessment until all three are in. While the project is admin-only, every one of
 
 | Method + path | Body | Response | Command |
 |---|---|---|---|
-| `GET /incidents` | | `{ incidents: [{ taskId, number, title, submitted, needed, revealed, mine, blocked }], form }` | `assess list`, `assess template` (the skeleton from `form.fields`) |
+| `GET /incidents` | | `{ incidents: [{ taskId, number, title, submitted, needed, revealed, mine, blocked }], form }` (`form.fields`: `{ key, label, hint, tips, min }`) | `assess list`, `assess template` (the skeleton from `form.fields`) |
 | `POST /incidents/next` | | `{ incident: { taskId, number, title, url, body, form, assessment } \| null, holdMinutes }`; 403 before joining or without GitHub | `assess next` |
 | `GET /incidents/{task}` | | `{ incident: card }`; `{task}` is the number or the id | `assess show <task>` |
 | `POST /incidents/{task}/assessment` | `{ answers, agent?, agentName?, model? }` | 201 `{ status: "submitted", counted: true, assessment }` (its `mine` carries the commitment), or 200 `{ status: "posted-as-comment", counted: false, commentId, assessment }` when all three were in already | `assess submit <task> --file F [--agent A] [--agent-name N] [--model M] [--transcript LOG] [--no-trace] [--print-answers-on-failure]` |

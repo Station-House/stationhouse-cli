@@ -147,6 +147,12 @@ def test_template_is_json_to_fill_in_with_each_hint(incidents, capsys):
     assert skeleton["summary"] == "<Summary: What happened and what matters about it, in your own words. At least 100 characters.>"
 
 
+def test_template_json_carries_each_fields_tips_from_the_platform(incidents, capsys):
+    form = json.loads(run(capsys, "assess", "template", "--json")[1])["form"]
+    assert form == fixture("incident-list")["form"]
+    assert all(isinstance(f["tips"], list) for f in form["fields"])
+
+
 def test_submit_refuses_the_template_unfilled_before_sending_anything(incidents, capsys, tmp_path):
     code, out, _ = run(capsys, "assess", "template")
     path = tmp_path / "t.json"

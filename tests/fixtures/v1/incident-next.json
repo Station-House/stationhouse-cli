@@ -18,42 +18,49 @@
           "key": "summary",
           "label": "Summary",
           "hint": "What happened and what matters about it, in your own words.",
+          "tips": [],
           "min": 100
         },
         {
           "key": "strawman",
           "label": "Scale: strawman",
           "hint": "The strongest case that this is not a big deal.",
+          "tips": [],
           "min": 50
         },
         {
           "key": "steelman",
           "label": "Scale: steelman",
           "hint": "The strongest case that this is a big deal.",
+          "tips": [],
           "min": 50
         },
         {
           "key": "reproduction",
           "label": "Reproduction",
           "hint": "How you would break this into pieces to reproduce it, and what would limit you.",
+          "tips": [],
           "min": 50
         },
         {
           "key": "novelty",
           "label": "Novelty",
           "hint": "What new kind of failure this shows. If none, say why.",
+          "tips": [],
           "min": 30
         },
         {
           "key": "antiNovelty",
           "label": "Anti-novelty",
           "hint": "Existing failures or incidents it resembles, with links.",
+          "tips": [],
           "min": 30
         },
         {
           "key": "openQuestions",
           "label": "Open questions",
           "hint": "What you would need to know to be surer.",
+          "tips": [],
           "min": 30
         }
       ]
