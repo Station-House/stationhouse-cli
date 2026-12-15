@@ -53,6 +53,12 @@ SECRET_PATTERNS = [
     re.compile(r"\b[Bb]earer\s+[A-Za-z0-9._~+/=-]{20,}"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
     re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+    # NAME_KEY=value pairs, the simple form: an unquoted or once-quoted run of 8+ characters after the
+    # name. Its matches are redacted beside KEY_VALUE's (scrub takes the union), so the scrub never
+    # takes out less than this simpler pattern did (a value KEY_VALUE misreads, e.g. after a quoted
+    # Windows path ending in a backslash, or in escaped single quotes, is still caught). Same as
+    # src/lib/design-traces.ts.
+    re.compile(r"\b[A-Za-z_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Za-z_]*\\*[\"']?\s*[:=]\s*\\*[\"']?[^\s\"'\\,}]{8,}", re.I),
     # NAME_KEY=value / "api_key": "value" pairs, whatever the value looks like (KEY_VALUE).
     re.compile(KEY_VALUE, re.I),
     # Long random-looking strings (keys printed with no recognisable prefix, e.g. by a keychain lookup).
@@ -61,11 +67,22 @@ SECRET_PATTERNS = [
 
 
 def scrub(text: str) -> tuple[str, int]:
-    count = 0
-    for pattern in SECRET_PATTERNS:
-        text, n = pattern.subn("[REDACTED]", text)
-        count += n
-    return text, count
+    """Every pattern is matched against the text as given, and the union of what they match is
+    redacted, overlapping or touching spans as one [REDACTED]. So no pattern's reading of a value can
+    hide another pattern's match (src/lib/design-traces.ts does the same). The count is the spans."""
+    spans = sorted((m.start(), m.end()) for pattern in SECRET_PATTERNS for m in pattern.finditer(text) if m.end() > m.start())
+    merged: list[list[int]] = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    out, last = [], 0
+    for start, end in merged:
+        out += [text[last:start], "[REDACTED]"]
+        last = end
+    out.append(text[last:])
+    return "".join(out), len(merged)
 
 
 def claude_code_dir(cwd) -> Path:
