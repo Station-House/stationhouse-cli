@@ -6,7 +6,9 @@ gave on the site, never asked for here, and never failing the assessment itself.
 import base64
 import gzip
 import hashlib
+import io
 import json
+import os
 import re
 from pathlib import Path
 
@@ -241,6 +243,184 @@ def test_a_refusal_is_the_platforms_message(incidents, capsys, answers_file):
     incidents.routes[("POST", f"{BASE}/{TASK}/assessment")] = (409, {"error": "You've already assessed this incident."})
     code, _, err = run(capsys, "assess", "submit", TASK, "--file", answers_file)
     assert code == 1 and err.strip() == "error: You've already assessed this incident."
+
+
+def test_list_and_show_say_an_incident_is_held_for_the_log(incidents, capsys):
+    held = fixture("incident-list-held")
+    incidents.routes[("GET", BASE)] = (200, held)
+    code, out, _ = run(capsys, "assess", "list")
+    assert code == 0
+    assert f"#{held['incidents'][0]['number']}  {held['incidents'][0]['title']}  (3/3, revealing once the log confirms)" in out
+    card = fixture("incident-show-held")["incident"]
+    incidents.routes[("GET", f"{BASE}/{card['taskId']}")] = (200, {"incident": card})
+    code, out, _ = run(capsys, "assess", "show", card["taskId"])
+    assert code == 0
+    assert "3 of 3 in, revealing once the log confirms (usually within about an hour). Nobody reads any until then." in out
+    mine = card["assessment"]["mine"]
+    assert f"In the public log at leaf {mine['rplLeafIndex']}: https://rpl.stationhouse.ai/receipt/{mine['rplLeafIndex']}" in out
+
+
+def test_a_revealed_view_says_when(capsys):
+    view = fixture("incident-submit-late")["assessment"]
+    assess.render_view(view)
+    assert capsys.readouterr().out.startswith(f"All 3 assessments are in (revealed {view['revealedAt']}); the discussion is open on the site.")
+
+
+def test_a_submission_while_the_reveal_is_held_keeps_the_answers_and_says_to_send_them_again(incidents, capsys, answers_file):
+    body = fixture("incident-submit-reveal-pending")
+    incidents.routes[("POST", f"{BASE}/{TASK}/assessment")] = (409, body)
+    before = Path(answers_file).read_text()
+    code, out, err = run(capsys, "assess", "submit", TASK, "--file", answers_file)
+    assert code == 1 and out == ""
+    assert err.startswith(body["error"])
+    assert f"are still in {answers_file}. Once the incident is revealed, `stationhouse assess submit {TASK} --file {answers_file}` posts them as a public comment (not a counted assessment)" in err
+    assert Path(answers_file).read_text() == before
+    assert [c["path"] for c in incidents.calls] == [f"{BASE}/{TASK}/assessment"], "no transcript, nothing else"
+    code, out, _ = run(capsys, "assess", "submit", TASK, "--file", answers_file, "--json")
+    assert code == 1 and json.loads(out) == {"status": "reveal-pending", "counted": False, "message": body["error"], "answersFile": answers_file}
+
+
+def test_piped_answers_refused_while_the_reveal_is_held_are_kept_in_a_private_file(incidents, capsys, monkeypatch, tmp_path):
+    body = fixture("incident-submit-reveal-pending")
+    incidents.routes[("POST", f"{BASE}/{TASK}/assessment")] = (409, body)
+    kept_paths = []
+    for flags in ([], ["--json"]):
+        monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"answers": MINE["answers"]})))
+        code, out, err = run(capsys, "assess", "submit", TASK, "--file", "-", *flags)
+        assert code == 1
+        if flags:
+            answer = json.loads(out)
+            path = Path(answer["answersFile"])
+            assert answer == {"status": "reveal-pending", "counted": False, "message": body["error"], "answersFile": str(path)}
+        else:
+            [path_text] = re.findall(r"are still in (\S+)\. Once", err)
+            path = Path(path_text)
+            assert f"`stationhouse assess submit {TASK} --file {path}` posts them as a public comment" in err
+        # Under the CLI's own config directory, readable by this user only, holding exactly what was piped.
+        assert path.parent == tmp_path / "cfg" / "stationhouse" / "kept-answers"
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert path.parent.stat().st_mode & 0o777 == 0o700
+        assert json.loads(path.read_text()) == {"answers": MINE["answers"]}
+        assert assess.read_answers(str(path)) == MINE["answers"], "sendable again as it is"
+        kept_paths.append(path)
+    assert kept_paths[0] != kept_paths[1], "one file each, never overwritten"
+
+
+def test_kept_answers_are_escaped_json_so_a_lone_surrogate_is_kept_too(incidents, capsys, monkeypatch, tmp_path):
+    incidents.routes[("POST", f"{BASE}/{TASK}/assessment")] = (409, fixture("incident-submit-reveal-pending"))
+    odd = {**MINE["answers"], "risk": "\ud800"}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"answers": odd})))
+    code, out, err = run(capsys, "assess", "submit", TASK, "--file", "-", "--json")
+    assert code == 1
+    path = Path(json.loads(out)["answersFile"])
+    assert path.read_bytes().isascii()
+    assert json.loads(path.read_text()) == {"answers": odd}
+
+
+def test_kept_answers_without_fchmod_and_the_descriptor_closed_when_fdopen_fails(monkeypatch, tmp_path):
+    monkeypatch.setattr(assess, "config_dir", lambda: tmp_path / "cfg")
+    # Windows has no os.fchmod: mkstemp's 0600 stands.
+    monkeypatch.delattr(assess.os, "fchmod")
+    path, private = assess.keep_answers("12", {"risk": "low"})
+    assert private and json.loads(path.read_text()) == {"answers": {"risk": "low"}}
+    monkeypatch.setattr(assess.tempfile, "gettempdir", lambda: str(tmp_path / "sys-tmp"))
+    (tmp_path / "sys-tmp").mkdir()
+    opened = []
+    real_mkstemp = assess.tempfile.mkstemp
+
+    def mkstemp(**kwargs):
+        fd, name = real_mkstemp(**kwargs)
+        opened.append((fd, name))
+        return fd, name
+
+    def fdopen(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(assess.tempfile, "mkstemp", mkstemp)
+    monkeypatch.setattr(assess.os, "fdopen", fdopen)
+    with pytest.raises(assess.AnswersNotKept):
+        assess.keep_answers("12", {"risk": "low"})
+    # The config directory's file, then the temp directory's: both closed, neither deleted.
+    assert [Path(name).parent for _, name in opened] == [tmp_path / "cfg" / "kept-answers", tmp_path / "sys-tmp"]
+    for fd, name in opened:
+        with pytest.raises(OSError):
+            os.fstat(fd)  # closed
+        assert Path(name).exists(), "nothing written is deleted"
+
+
+def _blocked_config(monkeypatch, tmp_path):
+    blocker = tmp_path / "not-a-folder"
+    blocker.write_text("a file where the config folder would be")
+    monkeypatch.setattr(assess, "config_dir", lambda: blocker)
+    return blocker
+
+
+def test_piped_answers_that_cant_go_under_the_config_directory_go_to_a_private_temp_file_never_stdout(incidents, capsys, monkeypatch, tmp_path):
+    body = fixture("incident-submit-reveal-pending")
+    incidents.routes[("POST", f"{BASE}/{TASK}/assessment")] = (409, body)
+    _blocked_config(monkeypatch, tmp_path)
+    system_tmp = tmp_path / "sys-tmp"
+    system_tmp.mkdir()
+    monkeypatch.setattr(assess.tempfile, "gettempdir", lambda: str(system_tmp))
+    for flags in ([], ["--json"]):
+        monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"answers": MINE["answers"]})))
+        code, out, err = run(capsys, "assess", "submit", TASK, "--file", "-", *flags)
+        assert code == 1
+        if flags:
+            answer = json.loads(out)
+            path = Path(answer["answersFile"])
+            assert answer == {"status": "reveal-pending", "counted": False, "message": body["error"], "answersFile": str(path), "answersFileTemporary": True}
+        else:
+            assert out == ""
+            [path_text] = re.findall(r"private temporary file, (\S+) \(the system may clear it", err)
+            path = Path(path_text)
+            assert f"`stationhouse assess submit {TASK} --file {path}` posts them as a public comment" in err
+        assert path.parent == system_tmp
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert assess.read_answers(str(path)) == MINE["answers"], "sendable again as it is"
+
+
+def test_piped_answers_that_cant_be_kept_anywhere_are_printed_only_when_asked(incidents, capsys, monkeypatch, tmp_path):
+    body = fixture("incident-submit-reveal-pending")
+    incidents.routes[("POST", f"{BASE}/{TASK}/assessment")] = (409, body)
+    blocker = _blocked_config(monkeypatch, tmp_path)
+    monkeypatch.setattr(assess.tempfile, "gettempdir", lambda: str(blocker))
+    marker = json.dumps(MINE["answers"], ensure_ascii=True)[:60]
+    # Not asked: never printed, a non-zero exit, and where they still are.
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"answers": MINE["answers"]})))
+    code, out, err = run(capsys, "assess", "submit", TASK, "--file", "-")
+    assert code == 1 and out == ""
+    assert err.startswith(body["error"])
+    assert "they weren't kept: no file could be written (" in err and "then the temp directory:" in err
+    # Never promises the input still has them (a one-shot command's output is gone), never suggests resending.
+    assert "They may be lost" in err and "Save whatever you still have to a local file now" in err
+    assert "still has them" not in err and "run this again" not in err and "Send yours again" not in err
+    assert "sending them again posts them as a public comment" in err
+    for answer in MINE["answers"].values():
+        assert len(answer) < 20 or answer not in err
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"answers": MINE["answers"]})))
+    code, out, _ = run(capsys, "assess", "submit", TASK, "--file", "-", "--json")
+    answer = json.loads(out)
+    assert code == 1 and answer["answersFile"] is None and "answers" not in answer and answer["keepError"]
+    assert marker not in out
+    # Asked: printed on stdout, with why.
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"answers": MINE["answers"]})))
+    code, out, err = run(capsys, "assess", "submit", TASK, "--file", "-", "--print-answers-on-failure")
+    assert code == 1
+    assert "couldn't be kept in a file (" in err and "printed on stdout, as --print-answers-on-failure asked" in err
+    assert json.loads(out) == {"answers": MINE["answers"]}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"answers": MINE["answers"]})))
+    code, out, _ = run(capsys, "assess", "submit", TASK, "--file", "-", "--json", "--print-answers-on-failure")
+    answer = json.loads(out)
+    assert code == 1 and answer["answersFile"] is None and answer["answers"] == MINE["answers"] and answer["keepError"]
+
+
+def test_the_retry_command_quotes_the_task_for_the_shell():
+    [_, line] = assess.reveal_pending_lines("held", "#12", "/tmp/my answers.json")
+    assert "`stationhouse assess submit '#12' --file '/tmp/my answers.json'` posts them as a public comment" in line
+    for printed in (False, True):
+        [_, line] = assess.unkept_lines("held", "#12", "why", printed)
+        assert "assess submit" not in line and "public comment" in line, "unkept: no resend suggested"
 
 
 def test_signed_out_it_asks_to_sign_in(api, capsys):
@@ -603,6 +783,21 @@ def test_a_marker_is_exactly_one_stationhouse_assess_next_show_or_submit():
                     "uv run stationhouse assess show 1", "stationhouse assess show 1 2", "stationhouse assess submit 1 --file", "stationhouse assess show '1",
                     "stationhouse assess show --help", "FOO=1 stationhouse assess next", "stationhouse assess next &"):
         assert m(command) is assess.UNCLEAR, command
+
+
+def test_markers_know_every_option_the_cli_takes():
+    # A submit run with an option the markers don't know is unclear, so its transcript is never sent:
+    # every option `assess submit` takes must be a marker flag or a marker option.
+    parser = cli.build_parser()
+    submit = parser._subparsers._group_actions[0].choices["assess"]._subparsers._group_actions[0].choices["submit"]
+    flags, valued = assess.MARKERS["submit"]
+    for action in submit._actions:
+        for option in action.option_strings:
+            if option in ("-h", "--help"):
+                continue
+            assert option in (flags if action.nargs == 0 else valued), option
+    m = assess.command_marker
+    assert repr(m("stationhouse assess submit 1 --file - --print-answers-on-failure")) == "Marker('submit', '1', False)"
 
 
 def test_the_card_a_next_printed_is_read_from_its_header_or_its_json_never_from_its_body():

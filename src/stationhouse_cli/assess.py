@@ -28,11 +28,13 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 from pathlib import Path
 
 from . import traces
 from .client import ApiError, request
+from .config import config_dir
 
 AGENTS = ("claude-code", "codex", "antigravity", "pi", "other", "none")
 BLOCKED = {
@@ -42,7 +44,10 @@ BLOCKED = {
     "github": "connect GitHub on your profile to assess",
     "github-used": "your GitHub account has assessed it",
     "sign-in": "sign in to assess",
+    "reveal-pending": "all are in; send yours once it's revealed, and it's posted as your comment",
 }
+# What the platform's 409 for an assessment sent while the incident is held for the public log carries.
+REVEAL_PENDING = "revealPending"
 # The executables of the agents we know, as a parent process's basename shows them.
 AGENT_EXECUTABLES = {"claude": "claude-code", "codex": "codex", "agy": "antigravity", "pi": "pi"}
 MAX_HOPS = 20
@@ -226,7 +231,8 @@ PROGRAMS = {"stationhouse", "sth"}
 MARKERS = {
     "next": ({"--json"}, set()),
     "show": ({"--json"}, set()),
-    "submit": ({"--json", "--no-trace"}, {"--file", "--agent", "--agent-name", "--model", "--transcript"}),
+    # Keep in step with `assess submit`'s options in cli.py (test_markers_know_every_option_the_cli_takes).
+    "submit": ({"--json", "--no-trace", "--print-answers-on-failure"}, {"--file", "--agent", "--agent-name", "--model", "--transcript"}),
 }
 # Mentions the CLI's `assess` at all: a command that does and isn't one clean marker is ambiguous.
 MENTIONS_ASSESS = re.compile(r"\b(?:stationhouse|sth)\b[\s\S]*\bassess\b")
@@ -803,8 +809,9 @@ def send_trace(assessment_id: str, incident: Incident, agent: str, log: Path, co
 
 def row_line(row: dict) -> str:
     progress = f"{row.get('submitted', 0)}/{row.get('needed', 3)}"
-    state = "revealed" if row.get("revealed") else progress
-    note = BLOCKED.get(row.get("blocked") or "", "")
+    state = "revealed" if row.get("revealed") else f"{progress}, revealing once the log confirms" if row.get("revealPending") else progress
+    # A held one's state says it all.
+    note = "" if row.get("revealPending") else BLOCKED.get(row.get("blocked") or "", "")
     return f"  #{row.get('number')}  {row.get('title', '')}  ({state}{', ' + note if note else ''})"
 
 
@@ -821,8 +828,12 @@ def render_list(data: dict) -> None:
 
 
 def render_view(view: dict, commitment: bool = True) -> None:
+    needed = view.get("needed", 3)
     if view.get("revealed"):
-        print(f"All {view.get('needed', 3)} assessments are in; the discussion is open on the site.")
+        when = f" (revealed {view['revealedAt']})" if view.get("revealedAt") else ""
+        print(f"All {needed} assessments are in{when}; the discussion is open on the site.")
+    elif view.get("revealPending"):
+        print(f"{needed} of {needed} in, revealing once the log confirms (usually within about an hour). Nobody reads any until then.")
     else:
         print(f"{view.get('submitted', 0)} of {view.get('needed', 3)} assessments in. Nobody reads any until all are.")
     mine = view.get("mine")
@@ -831,6 +842,8 @@ def render_view(view: dict, commitment: bool = True) -> None:
         print(f"Yours is in ({(mine.get('answers') or {}).get('risk', '?')} risk).")
         if commitment and p.get("commitment"):
             print(f"Its commitment: {p['commitment']}")
+        if mine.get("rplReceiptUrl"):
+            print(f"In the public log at leaf {mine.get('rplLeafIndex')}: {mine['rplReceiptUrl']}")
     elif view.get("blocked"):
         print(f"You can't assess it: {BLOCKED.get(view['blocked'], view['blocked'])}.")
 
@@ -846,6 +859,96 @@ def render_card(card: dict) -> None:
     view = card.get("assessment") or {}
     if view.get("blocked") is None and not view.get("mine"):
         print(f"\nWrite the answers (stationhouse assess template > answers.json), then: stationhouse assess submit {card.get('number')} --file answers.json")
+
+
+def _write_private(folder: Path, prefix: str, text: str) -> Path:
+    """`text` in a new file of its own in `folder`, readable by this user only (mkstemp: 0600 on POSIX;
+    fchmod says so again where there is one, not on Windows). Raises OSError when it can't be written;
+    nothing written is ever deleted, and the file's descriptor is always closed."""
+    fd, path = tempfile.mkstemp(dir=folder, prefix=prefix, suffix=".json")
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+        f = os.fdopen(fd, "w", encoding="ascii")
+    except BaseException:
+        os.close(fd)
+        raise
+    with f:
+        f.write(text)
+    return Path(path)
+
+
+def _os_error_text(err: OSError) -> str:
+    return f"{err.strerror or err}: {err.filename}" if err.filename else (str(err) or type(err).__name__)
+
+
+class AnswersNotKept(OSError):
+    """Neither place keep_answers tries could take the answers: why, for each."""
+
+    def __init__(self, why: str):
+        super().__init__(why)
+        self.why = why
+
+
+def keep_answers(task: str, answers: dict) -> tuple[Path, bool]:
+    """Piped answers (`--file -`) the platform didn't take (held for the public log): kept in a file
+    of their own, readable by this user only, so nothing is lost with stdin. Its path is what to send
+    again, and whether it's the private file it should be in (True) or the fallback (False).
+
+    First in a 0700 directory under the CLI's own config_dir(), `kept-answers/`; if that can't be
+    written, in a private temporary file (tempfile.mkstemp in the system's temp directory, 0600). Never
+    on stdout: the caller does that only when asked to (`--print-answers-on-failure`).
+
+    Serialized first, as escaped JSON (ASCII only), so no answer, a lone surrogate included, can fail
+    the write once the file exists. Raises AnswersNotKept (an OSError) when neither could be written;
+    nothing written is ever deleted, and every descriptor is always closed."""
+    text = json.dumps({"answers": answers}, ensure_ascii=True, indent=2) + "\n"
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "-", task.lstrip("#"))[:40] or "incident"
+    prefix = f"incident-{safe}-"
+    try:
+        folder = config_dir() / "kept-answers"
+        folder.mkdir(parents=True, exist_ok=True)
+        os.chmod(folder, 0o700)
+        return _write_private(folder, prefix, text), True
+    except OSError as first:
+        try:
+            return _write_private(Path(tempfile.gettempdir()), f"stationhouse-kept-answers-{prefix}", text), False
+        except OSError as second:
+            raise AnswersNotKept(f"{_os_error_text(first)}; then the temp directory: {_os_error_text(second)}") from second
+
+
+def reveal_pending_lines(message: str, task: str, path: str, temporary: bool = False) -> list[str]:
+    """What `assess submit` says when the incident is held for the public log: the platform's message,
+    and that the answers are still where they were (piped ones: where keep_answers put them), to send
+    again once it's revealed. Every argument of the command is quoted for the shell (a task like #12).
+    `temporary`: kept in the system's temp directory, which may be cleared: copy them somewhere safe."""
+    where = (f"couldn't be kept under the CLI's config directory, so they're in a private temporary file, {path} "
+             "(the system may clear it: copy it somewhere safe)" if temporary else f"are still in {path}")
+    return [message, f"Your answers weren't sent anywhere else and {where}. Once the incident is revealed, "
+                     f"`stationhouse assess submit {shlex.quote(task)} --file {shlex.quote(path)}` posts them as a public comment "
+                     "(not a counted assessment): send them only if you want that."]
+
+
+PRINT_ANSWERS_FLAG = "--print-answers-on-failure"
+
+
+def unkept_lines(message: str, task: str, why: str, printed: bool) -> list[str]:
+    """What `assess submit` says when piped answers held for the public log couldn't be kept in any file
+    (keep_answers failed): the platform's message and why. `printed` (PRINT_ANSWERS_FLAG given): they're
+    on stdout, to save. Otherwise they aren't printed anywhere. What was piped in may still have them, or
+    may not (a one-shot command's output is gone): the message says they may be lost,
+    and never suggests sending again, which after the reveal posts a public comment."""
+    after = ("Once the incident is revealed, sending them again posts them as a public comment, not a counted assessment: "
+             "do that only if you want it.")
+    if printed:
+        return [message, f"Your answers weren't sent anywhere else, and couldn't be kept in a file ({why}), so they're printed on stdout, "
+                         f"as {PRINT_ANSWERS_FLAG} asked: save them to a file now. {after}"]
+    return [
+        message,
+        f"Your answers weren't sent anywhere else, and they weren't kept: no file could be written ({why}). They may be lost: "
+        "if what you piped in came from a file, it's still there; if it came from a command's output, that output is gone "
+        f"unless you saved it. Save whatever you still have to a local file now. {after}",
+    ]
 
 
 def render_consent(status: dict) -> None:

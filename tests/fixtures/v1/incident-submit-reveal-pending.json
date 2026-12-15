@@ -1,0 +1,4 @@
+{
+  "error": "This incident has all its assessments and is revealing soon, once the public log confirms them (usually within about an hour). If you send yours after that, it will be posted on the incident as your comment, not counted.",
+  "code": "revealPending"
+}

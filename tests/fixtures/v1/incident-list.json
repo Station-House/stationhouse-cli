@@ -7,6 +7,8 @@
       "submitted": 0,
       "needed": 3,
       "revealed": false,
+      "revealedAt": null,
+      "revealPending": false,
       "mine": false,
       "blocked": null
     },
@@ -17,6 +19,8 @@
       "submitted": 0,
       "needed": 3,
       "revealed": false,
+      "revealedAt": null,
+      "revealPending": false,
       "mine": false,
       "blocked": null
     }

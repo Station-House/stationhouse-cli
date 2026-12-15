@@ -6,6 +6,8 @@
     "submitted": 3,
     "needed": 3,
     "revealed": true,
+    "revealedAt": "2026-12-15T09:00:00.000Z",
+    "revealPending": false,
     "mine": null,
     "blocked": "closed",
     "assessments": [
@@ -36,7 +38,9 @@
           "commitmentVersion": 1,
           "commitmentSalt": "00000001a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
           "commitment": "17aa65cfcdc61a7960627ef14ddf5c7c8f5db796fbc042f271be3a1bc03ffcfa"
-        }
+        },
+        "rplLeafIndex": null,
+        "rplReceiptUrl": null
       },
       {
         "id": "00000000-0000-4000-8000-000000000007",
@@ -65,7 +69,9 @@
           "commitmentVersion": 1,
           "commitmentSalt": "00000002a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
           "commitment": "837fdf68217b1e014fe54d3b2a35b6ab1ee7e35a65bdbc764efc1dc76e4f5174"
-        }
+        },
+        "rplLeafIndex": null,
+        "rplReceiptUrl": null
       },
       {
         "id": "00000000-0000-4000-8000-000000000009",
@@ -94,7 +100,9 @@
           "commitmentVersion": 1,
           "commitmentSalt": "00000003a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
           "commitment": "a582faa3bba745545fcb829474ff989be63c216083c1272e3e74e6b897539ee2"
-        }
+        },
+        "rplLeafIndex": null,
+        "rplReceiptUrl": null
       }
     ],
     "source": {
