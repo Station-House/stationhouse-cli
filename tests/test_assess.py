@@ -298,7 +298,7 @@ def test_detection_with_nothing_found_sends_none(incidents, capsys, answers_file
 # whose output names every incident, the person's request, the agent's opening of this incident (`show`
 # or `next`, in text or JSON), the person's and the agent's words, a file write whose contents hold an
 # `assess` command (never a marker), commands whose arguments and output must never be sent, the
-# `assess submit`, and unrelated work after.
+# `assess submit` (still running, so no output of it yet), and unrelated work after.
 
 OTHER = "00000000-0000-4000-8000-000000000005"
 SHOW = f"stationhouse assess show {TASK}"
@@ -345,7 +345,8 @@ def claude_session():
         {"type": "file-history-snapshot", "snapshot": {"file": "FILE-CONTENTS"}},
         {"type": "user", "message": {"role": "user", "content": "the person says: looks right"}},
         {"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-5-5", "content": [{"type": "text", "text": "Submitting it."}]}},
-        use("t4", SUBMIT_CMD), result("t4", "TOOL-OUTPUT submitted"),
+        # This submit: its output isn't in the log while it runs.
+        use("t4", SUBMIT_CMD),
         {"type": "user", "message": {"role": "user", "content": "UNRELATED work after"}},
     ]
 
@@ -384,7 +385,6 @@ def codex_session():
         # `arguments` null: its command is read from `input`.
         {"type": "response_item", "payload": {"type": "function_call", "name": "shell_command", "call_id": "c4", "arguments": None,
                                               "input": json.dumps({"command": SUBMIT_CMD})}},
-        output("c4", "TOOL-OUTPUT submitted"),
         said("user", "UNRELATED work after"),
     ]
 
@@ -412,7 +412,7 @@ def antigravity_session():
         {"type": "SYSTEM_MESSAGE", "source": "SYSTEM", "content": "INJECTED system"},
         {"type": "USER_INPUT", "source": "USER_EXPLICIT",
          "content": "<USER_REQUEST>the person says: looks right</USER_REQUEST><ADDITIONAL_METADATA><USER_REQUEST>INJECTED</USER_REQUEST></ADDITIONAL_METADATA>"},
-        plan(SUBMIT_CMD, "Submitting it."), ran("TOOL-OUTPUT submitted"),
+        plan(SUBMIT_CMD, "Submitting it."),
         {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "<USER_REQUEST>UNRELATED work after</USER_REQUEST>"},
     ]
 
@@ -442,7 +442,7 @@ def pi_session():
         {"type": "model_change", "provider": "anthropic", "modelId": "claude-sonnet-5-5"},
         user("<skill name=\"x\">INJECTED skill</skill>"),
         user("the person says: looks right"),
-        call("p4", SUBMIT_CMD, "Submitting it."), result("p4", "TOOL-OUTPUT submitted"),
+        call("p4", SUBMIT_CMD, "Submitting it."),
         user("UNRELATED work after"),
     ]
 
@@ -696,11 +696,48 @@ def test_a_failed_submit_and_its_retry_need_a_fresh_opening_between_them():
     assert "another incident" in _select(other).ambiguous
 
 
+def test_the_end_is_the_last_assess_command_and_must_be_this_unfinished_submit():
+    # A reviewer's case: a `--no-trace` submit failed; after a fresh opening, the retry ran in a combined
+    # command. The last `assess` command is unclear, so the earlier submit is never taken as the end.
+    failed = [_use("a", "stationhouse assess show 1"), _result("a", CARD), _say("EARLIER discussion"),
+              _use("b", "stationhouse assess submit 1 --file a.json --no-trace"), _result("b", "Error: the platform is down"),
+              _use("c", "stationhouse assess show 1"), _result("c", CARD), _say("UNRELATED")]
+    stretch = _select(failed + [_use("d", "cd task && stationhouse assess submit 1 --file new.json")])
+    assert stretch.found and "last `assess` command" in stretch.ambiguous
+    # Run clean, it's the end, and the stretch starts at the fresh opening.
+    stretch = _select(failed + [_use("d", "stationhouse assess submit 1 --file new.json")])
+    assert (stretch.start, stretch.end, stretch.ambiguous) == (5, 8, None)
+    # A submit whose output is in the log already finished: it isn't this invocation.
+    stretch = _select(failed[:5])
+    assert "already finished" in stretch.ambiguous
+    # Anything of `assess` after it, even a list, or another incident's submit: this one isn't the last.
+    opened = [_use("a", "stationhouse assess show 1"), _result("a", CARD), _use("b", SUBMIT_CMD)]
+    for after in ("stationhouse assess list", "stationhouse assess submit 2 --file b.json", "stationhouse assess show 1"):
+        assert "isn't this incident's" in _select(opened + [_use("z", after)]).ambiguous, after
+    # An `assess list` between the opening and the submit is harmless.
+    stretch = _select(opened[:2] + [_use("l", "stationhouse assess list --json"), _result("l", LIST_OUT), _use("b", SUBMIT_CMD)])
+    assert (stretch.start, stretch.end, stretch.ambiguous) == (0, 4, None)
+
+
+def test_the_reviewers_stale_submit_sends_nothing(agreed, capsys, answers_file, work, monkeypatch):
+    claude_here(monkeypatch, work, [
+        _use("a", "stationhouse assess show 1"), _result("a", CARD), _say("EARLIER discussion"),
+        _use("b", "stationhouse assess submit 1 --file a.json --no-trace"), _result("b", "Error: the platform is down"),
+        _use("c", "stationhouse assess show 1"), _result("c", CARD),
+        _use("d", "cd task && stationhouse assess submit 1 --file new.json")])
+    code, _, err = run(capsys, "assess", "submit", TASK, "--file", answers_file)
+    assert code == 0 and "transcript not attached: the last `assess` command" in err
+    assert not calls(agreed, "POST", f"{BASE}/assessments/{MINE['id']}/trace")
+
+
 def test_a_hash_is_never_read_as_a_comment_and_one_a_shell_could_is_unclear():
     m = assess.command_marker
     # A reviewer's case: bash reads `incident#1.json` as a file name, so the command runs the submit too.
     hidden = "stationhouse assess list > incident#1.json && stationhouse assess submit 1 --file a.json"
     assert m(hidden) is assess.UNCLEAR
+    retry = [_use("a", "stationhouse assess show 1"), _result("a", CARD), _use("b", SUBMIT_CMD), _result("b", "Error: down"),
+             _say("UNRELATED conversation"), _use("c", hidden)]
+    assert "last `assess` command" in _select(retry).ambiguous
     # Inside a word, quoted or escaped, a `#` is text.
     assert repr(m("stationhouse assess submit 1 --file incident#1.json")) == "Marker('submit', '1', False)"
     assert repr(m('stationhouse assess show "#1"')) == "Marker('show', '#1', False)"
@@ -727,7 +764,7 @@ def test_antigravitys_parallel_calls_each_get_their_own_result_in_order():
         return {"type": "GENERIC", "exit_code": 0, "content": text}
     # A reviewer's case: `list --json` and `next` at once; `next` gave incident 2, the list names 1.
     entries = [plan("stationhouse assess list --json", "stationhouse assess next"), ran(LIST_OUT), ran(OTHER_CARD),
-               {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "<USER_REQUEST>UNRELATED</USER_REQUEST>"}, plan(SUBMIT_CMD), ran("ok")]
+               {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "<USER_REQUEST>UNRELATED</USER_REQUEST>"}, plan(SUBMIT_CMD)]
     assert "began" in _select(entries, "antigravity").ambiguous
     # In the other order, `next`'s own result is this card.
     entries = [plan("stationhouse assess next", "stationhouse assess list --json"), ran(CARD), ran(LIST_OUT), plan(SUBMIT_CMD)]

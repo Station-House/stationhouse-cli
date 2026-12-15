@@ -246,6 +246,10 @@ class Marker:
 
 # What a command that mentions `assess` but isn't one clean marker is: nothing can be read from it.
 UNCLEAR = "unclear"
+# A command that runs the CLI's `assess` and marks nothing (`assess list|template|consent` on its own):
+# harmless inside a stretch, but it's an `assess` command, so after the submit it means the submit isn't
+# the last one.
+QUIET = "quiet"
 
 
 def _comment(command: str) -> bool:
@@ -425,9 +429,11 @@ def shell_events(entries: list, agent: str) -> list[Event]:
     by_id: dict = {}
     waiting: list = []      # Antigravity: its calls, in order, each waiting for its result
 
-    def call(line, ident, marker):
+    def call(line, ident, marker, command=None):
         if marker is None:
-            return
+            if command is None or not _mentions(command):
+                return
+            marker = QUIET
         event = Event(line, marker, ident)
         events.append(event)
         if ident is not None:
@@ -454,7 +460,7 @@ def shell_events(entries: list, agent: str) -> list[Event]:
                     command = (block.get("input") or {}).get("command") if isinstance(block.get("input"), dict) else None
                     marker = command_marker(command)
                     # A subagent's commands are never this conversation's markers.
-                    call(line, block.get("id"), UNCLEAR if entry.get("isSidechain") and marker is not None else marker)
+                    call(line, block.get("id"), UNCLEAR if entry.get("isSidechain") and marker is not None else marker, command)
                 elif block.get("type") == "tool_result":
                     result(block.get("tool_use_id"), _text_of(block.get("content")))
         elif agent == "codex":
@@ -462,12 +468,13 @@ def shell_events(entries: list, agent: str) -> list[Event]:
             kind, ident = item.get("type"), item.get("call_id") or item.get("id")
             if kind == "local_shell_call":
                 action = item.get("action") if isinstance(item.get("action"), dict) else {}
-                call(line, ident, command_marker(action.get("command")))
+                call(line, ident, command_marker(action.get("command")), action.get("command"))
             elif kind in ("function_call", "custom_tool_call"):
                 raw = next((item.get(k) for k in ("arguments", "input") if item.get(k) is not None), None)
                 if item.get("name") in CODEX_SHELLS:
                     args = _arguments(raw)
-                    call(line, ident, command_marker(args.get("command") if args.get("command") is not None else args.get("cmd")))
+                    command = args.get("command") if args.get("command") is not None else args.get("cmd")
+                    call(line, ident, command_marker(command), command)
                 elif item.get("name") in CODEX_RUNNERS and raw is not None and _mentions(raw):
                     call(line, ident, UNCLEAR)
             elif kind in ("function_call_output", "local_shell_call_output", "custom_tool_call_output"):
@@ -490,7 +497,7 @@ def shell_events(entries: list, agent: str) -> list[Event]:
                     waiting.append((ident, tool.get("name")))
                     args = tool.get("args") if isinstance(tool.get("args"), dict) else {}
                     if tool.get("name") == "run_command":
-                        call(line, ident, command_marker(args.get("CommandLine")))
+                        call(line, ident, command_marker(args.get("CommandLine")), args.get("CommandLine"))
                     elif tool.get("name") in ANTIGRAVITY_RUNNERS and _mentions(args):
                         call(line, ident, UNCLEAR)
             elif entry.get("type") == "GENERIC" and waiting:
@@ -505,7 +512,7 @@ def shell_events(entries: list, agent: str) -> list[Event]:
                 for block in message.get("content") or []:
                     if isinstance(block, dict) and block.get("type") == "toolCall" and block.get("name") == "bash":
                         args = block.get("arguments") if isinstance(block.get("arguments"), dict) else {}
-                        call(line, block.get("id"), command_marker(args.get("command")))
+                        call(line, block.get("id"), command_marker(args.get("command")), args.get("command"))
             elif role == "toolResult":
                 result(message.get("toolCallId"), _text_of(message.get("content")))
             elif role == "bashExecution" and isinstance(message.get("command"), str) and MENTIONS_ASSESS.search(message["command"]):
@@ -524,18 +531,32 @@ class Stretch:
 
 def select(entries: list, agent: str, incident: Incident) -> Stretch:
     """The assessment's stretch of a transcript (its entries, None for a line that isn't JSON), from the
-    agent's shell commands only (shell_events). It ends at the last `assess submit` of this incident.
-    It starts at the latest opening of it before that: an `assess show` of it, or an `assess next` whose
-    own output was its card (card_of). Nothing is sent (`ambiguous`) when there's no opening, or when
-    the entries from the opening to the submit hold anything else of the CLI's `assess`: a submit of any
+    agent's shell commands only (shell_events). It ends at this `assess submit`: the last command in the
+    log that runs the CLI's `assess` at all, which must be one clean `assess submit` of this incident
+    whose output isn't in the log yet (it's still running: this invocation). Anything else last (a
+    command that isn't one clean marker, another incident's, an `assess list`, a submit that already
+    finished) sends nothing: this invocation can't be told from an earlier one. It starts at the latest
+    opening of it before that: an `assess show` of it, or an `assess next` whose own output was its card
+    (card_of). Nothing is sent (`ambiguous`) when there's no opening, or when the entries from the
+    opening to the submit hold anything else of the CLI's `assess` but a QUIET command: a submit of any
     incident (this one's too: a failed submit and its retry need a fresh opening between them), an
     opening of another (a `next` whose card isn't this one's counts), or a command that mentions `assess`
     and isn't one clean `next`, `show` or `submit` (UNCLEAR)."""
     events = shell_events(entries, agent)
-    ends = [n for n, e in enumerate(events) if isinstance(e.marker, Marker) and e.marker.sub == "submit" and incident.is_this(e.marker.task)]
-    if not ends:
+
+    def submits_this(e: Event) -> bool:
+        return isinstance(e.marker, Marker) and e.marker.sub == "submit" and incident.is_this(e.marker.task)
+
+    if not any(submits_this(e) for e in events):
         return Stretch(found=False)
-    end = ends[-1]
+    end = len(events) - 1
+    last = events[end]
+    if last.marker is UNCLEAR:
+        return Stretch(ambiguous="the last `assess` command in the session's log isn't one clean `assess submit` of this incident (it's combined with other commands, or run another way), so this submit can't be told from an earlier one and its transcript wasn't sent")
+    if not submits_this(last):
+        return Stretch(ambiguous="the last `assess` command in the session's log isn't this incident's `assess submit`, so this submit can't be told from an earlier one and its transcript wasn't sent")
+    if last.output is not None:
+        return Stretch(ambiguous="the last `assess submit` of this incident in the session's log had already finished, so it isn't this one, and its transcript wasn't sent")
 
     def opens(e: Event) -> bool:
         m = e.marker
@@ -552,9 +573,9 @@ def select(entries: list, agent: str, incident: Incident) -> Stretch:
     if not starts:
         return Stretch(ambiguous="the session's log doesn't show where the work on this incident began (an `assess next` that printed its card, or an `assess show` of it)")
     start = starts[-1]
-    first, last = events[start].line, events[end].line
+    first, last_line = events[start].line, last.line
     for n, e in enumerate(events):
-        if n in (start, end) or not first <= e.line <= last:
+        if n in (start, end) or not first <= e.line <= last_line or e.marker is QUIET:
             continue
         if e.marker is UNCLEAR:
             return Stretch(ambiguous="a command in the middle of this assessment ran `assess` in a way the CLI can't read (with other commands, or another program), so its transcript wasn't sent")
@@ -562,7 +583,7 @@ def select(entries: list, agent: str, incident: Incident) -> Stretch:
             return Stretch(ambiguous="an `assess submit` came between this incident's opening and this submit (a failed one needs a fresh `assess show` before its retry), so its transcript wasn't sent")
         if not opens(e):
             return Stretch(ambiguous="the agent opened another incident in the middle of this one, so its transcript wasn't sent")
-    return Stretch(first, last)
+    return Stretch(first, last_line)
 
 
 def claude_code_log(home: Path, session_id: str | None) -> Path | None:
