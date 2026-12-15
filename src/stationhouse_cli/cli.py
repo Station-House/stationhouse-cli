@@ -1645,9 +1645,12 @@ def _no_trace(why: str, url: str | None = None) -> dict:
 
 def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
     """The transcript for a counted assessment, only with the consent the human gave on the site. Never
-    asks, never fails the submission: anything that goes wrong (Ctrl-C included) is one line on stderr."""
+    asks, never fails the submission: anything that goes wrong (Ctrl-C included) is one line on stderr.
+    `--agent none` (or other) says no agent whose transcript we read helped: nothing is looked for."""
     if args.no_trace:
         return {"sent": False, "reason": "--no-trace"}
+    if args.agent in ("none", "other"):
+        return {"sent": False, "reason": f"--agent {args.agent}"}
     try:
         mine = (res.get("assessment") or {}).get("mine") or {}
         assessment_id = mine.get("id") or ""
@@ -1657,8 +1660,13 @@ def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
         consent = status.get("consent") or {}
         if not status.get("current") or not consent.get("version"):
             return _no_trace("your human hasn't agreed to share agent transcripts (only they can, on the site).", status.get("url"))
-        pattern = assess.mention_pattern(args.task_id, mine.get("taskId"))
-        trace = assess.send_trace(assessment_id, pattern, agent, session_id, Path(".").resolve(), consent["version"])
+        task_id = mine.get("taskId") or args.task_id
+        number = args.task_id if args.task_id.lstrip("#").isdigit() else None
+        if number is None:
+            # Named by its id: its number, for an `assess show 12` that opened it.
+            number = (assess.show(task_id) or {}).get("number")
+        incident = assess.Incident(task_id, number)
+        trace = assess.send_trace(assessment_id, incident, agent, session_id, Path(".").resolve(), consent["version"])
         if not trace["sent"]:
             out = _no_trace(f"{trace['reason'].rstrip('.')}.", trace.get("consentUrl") if trace.get("code") == "traceConsentRequired" else None)
             return {**trace, **out}
@@ -1670,10 +1678,10 @@ def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
 
 def cmd_assess_submit(args):
     answers = assess.read_answers(args.file)
-    if args.agent:
-        agent, session_id = args.agent, None
-    else:
-        agent, session_id = assess.detect_agent(os.environ, assess.parent_process, os.getpid())
+    detected, detected_session = assess.detect_agent(os.environ, assess.parent_process, os.getpid())
+    # The flag names the agent; the session the harness names is kept when it's that agent's.
+    agent = args.agent or detected
+    session_id = detected_session if agent == detected else None
     res = assess.submit(args.task_id, answers, agent, args.agent_name, args.model)
     out = dict(res)
     if res.get("status") == "submitted":

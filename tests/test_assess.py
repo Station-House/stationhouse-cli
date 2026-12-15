@@ -5,6 +5,7 @@ gave on the site, never asked for here, and never failing the assessment itself.
 """
 import base64
 import gzip
+import hashlib
 import json
 import re
 import sqlite3
@@ -137,7 +138,7 @@ def test_consent_only_says_where_the_human_gives_it(incidents, capsys):
 
 def test_consent_shows_the_humans_agreement(agreed, capsys):
     code, out, _ = run(capsys, "assess", "consent")
-    assert code == 0 and "you agreed (incident-trace-consent-v1," in out
+    assert code == 0 and f"you agreed ({fixture('incident-consent')['consent']['version']}," in out
     code, out, _ = run(capsys, "assess", "consent", "--json")
     assert json.loads(out) == fixture("incident-consent")
 
@@ -179,66 +180,6 @@ def test_submit_reads_stdin_and_a_wrapped_answers_object(incidents, capsys, monk
     assert sent["body"] == {"answers": MINE["answers"], "agent": "other", "agentName": "Cursor"}
 
 
-def _claude_log(home: Path, cwd: Path, lines, name="session"):
-    logs = home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(cwd.resolve()))
-    logs.mkdir(parents=True, exist_ok=True)
-    (logs / f"{name}.jsonl").write_text("\n".join(json.dumps(line) for line in lines) + "\n")
-    return logs / f"{name}.jsonl"
-
-
-@pytest.fixture
-def work(tmp_path, monkeypatch):
-    work = tmp_path / "work"
-    work.mkdir()
-    monkeypatch.chdir(work)
-    return work
-
-
-SESSION = [
-    {"type": "user", "message": {"role": "user", "content": "unrelated work before"}},
-    {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "running stationhouse assess next"}]}},
-    {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": f"#1 {TASK} card text"}]}},
-    {"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-5-5",
-                                      "content": [{"type": "text", "text": "my key is sk-abcdefghijklmnopqrstuvwx, contact ada@example.com"}]}},
-    {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": f"stationhouse assess submit {TASK} --file answers.json"}]}},
-    {"type": "user", "message": {"role": "user", "content": "unrelated work after"}},
-]
-
-
-def test_with_consent_the_assessments_stretch_of_the_transcript_goes_redacted(agreed, capsys, answers_file, work, monkeypatch):
-    monkeypatch.setenv("CLAUDECODE", "1")
-    _claude_log(Path.home(), work, SESSION)
-    code, out, err = run(capsys, "assess", "submit", TASK, "--file", answers_file, "--json")
-    assert code == 0, err
-    # In --json, the id and commitment go to stderr first, so stdout stays one JSON document.
-    assert err.startswith(f"Assessment {MINE['id']} submitted. Its commitment: ")
-    [trace] = calls(agreed, "POST", f"{BASE}/assessments/{MINE['id']}/trace")
-    body = trace["body"]
-    assert body["agent"] == "claude-code" and body["consentVersion"] == "incident-trace-consent-v1"
-    text = gzip.decompress(base64.b64decode(body["gzipBase64"])).decode()
-    assert "unrelated work" not in text
-    assert "assess next" in text and "card text" not in text  # tool output is dropped
-    assert "sk-abcdefghij" not in text and "ada@example.com" not in text
-    assert '"model": "claude-opus-5-5"' in text  # the server reads the model from it
-    assert body["redaction"]["secrets"] == 2 and body["redaction"]["lines"] == 4
-    assert json.loads(out)["trace"]["sent"] is True
-
-
-def test_the_named_claude_code_session_is_the_one_sent(agreed, capsys, answers_file, work, monkeypatch, tmp_path):
-    monkeypatch.setenv("CLAUDECODE", "1")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "the-session")
-    # A newer log here mentions the incident too, but the harness named its session, in another project.
-    named = _claude_log(Path.home(), tmp_path / "elsewhere", [{"type": "user", "message": {"role": "user", "content": f"assess show {TASK} named"}}],
-                        name="the-session")
-    _claude_log(Path.home(), work, SESSION, name="newer")
-    import os
-    os.utime(named, (1, 1))
-    code, _, err = run(capsys, "assess", "submit", TASK, "--file", answers_file)
-    assert code == 0, err
-    [trace] = calls(agreed, "POST", f"{BASE}/assessments/{MINE['id']}/trace")
-    assert "named" in gzip.decompress(base64.b64decode(trace["body"]["gzipBase64"])).decode()
-
-
 def test_no_trace_sends_none_even_with_consent(agreed, capsys, answers_file):
     code, out, err = run(capsys, "assess", "submit", TASK, "--file", answers_file, "--no-trace", "--json")
     assert code == 0 and err.startswith(f"Assessment {MINE['id']} submitted.")
@@ -249,7 +190,7 @@ def test_no_trace_sends_none_even_with_consent(agreed, capsys, answers_file):
 
 def test_when_the_server_refuses_for_want_of_consent_it_says_where_to_give_it(agreed, capsys, answers_file, work, monkeypatch):
     monkeypatch.setenv("CLAUDECODE", "1")
-    _claude_log(Path.home(), work, SESSION)
+    write_log(log_path("claude-code", Path.home(), work), claude_session())
     agreed.routes[("POST", f"{BASE}/assessments/{MINE['id']}/trace")] = (403, fixture("incident-trace-consent"))
     code, out, err = run(capsys, "assess", "submit", TASK, "--file", answers_file)
     assert code == 0 and "It's final." in out
@@ -260,7 +201,7 @@ def test_when_the_server_refuses_for_want_of_consent_it_says_where_to_give_it(ag
 def test_where_transcripts_cant_be_stored_the_assessment_still_stands(agreed, capsys, answers_file, work, monkeypatch):
     monkeypatch.setenv("CLAUDECODE", "1")
     agreed.routes[("POST", f"{BASE}/assessments/{MINE['id']}/trace")] = (503, fixture("incident-trace-off"))
-    _claude_log(Path.home(), work, [{"type": "user", "message": {"role": "user", "content": f"assess show {TASK}"}}])
+    write_log(log_path("claude-code", Path.home(), work), claude_session())
     code, out, err = run(capsys, "assess", "submit", TASK, "--file", answers_file)
     assert code == 0
     assert out.startswith(f"Assessment {MINE['id']} submitted.")
@@ -353,43 +294,350 @@ def test_detection_with_nothing_found_sends_none(incidents, capsys, answers_file
     assert sent["body"]["agent"] == "none"
 
 
-def test_a_mention_is_the_whole_number_or_the_task_id():
-    by_number = assess.mention_pattern("1", TASK)
-    assert by_number.search("stationhouse assess show 1 --json")
-    assert by_number.search("stationhouse assess submit #1 --file a.json")
-    assert by_number.search(f"the card of {TASK}")
-    assert not by_number.search("stationhouse assess show 12")
-    assert not by_number.search("stationhouse assess submit 10 --file a.json")
-    assert not by_number.search("I ran assess submit and got 1 error")
-    by_id = assess.mention_pattern(TASK, None)
-    assert by_id.search(f"assess submit {TASK}") and not by_id.search("assess submit 1")
-    assert not assess.mention_pattern("nonsense", None).search("nonsense")
+# ---------------------------------------------------------------- the transcript: which one, and what of it
+#
+# Synthetic sessions, one per harness, in each one's own format: unrelated work before, an `assess list`
+# whose output names every incident, the `assess show` that opens this one, the person's and the agent's
+# words, tool calls that write a file and run commands (their arguments and output must never be sent),
+# the `assess submit`, and unrelated work after.
+
+OTHER = "00000000-0000-4000-8000-000000000005"
+SHOW = f"stationhouse assess show {TASK}"
+SUBMIT_CMD = f"stationhouse assess submit 1 --file answers.json"
+LIST_OUT = json.dumps({"incidents": [{"taskId": TASK, "number": 1}, {"taskId": OTHER, "number": 2}]})
+CARD = f"#1  Assess: Agent breaks out\n{TASK}\nWhat happened: CARD-TEXT"
+# What must never leave the machine.
+SECRETS = ["FILE-CONTENTS", "TOOL-OUTPUT", "CARD-TEXT", "UNRELATED", "THINKING", "INJECTED", "sk-abcdefghij", "ada@example.com"]
 
 
-def test_the_stretch_starts_at_the_command_that_opened_this_incident(work):
-    pattern = assess.mention_pattern("1", None)
-    lines = ["assess show 12", "work on twelve", "assess next", "assess show 1", "drafting", "assess submit 1", "after"]
-    assert assess.stretch(lines, pattern) == ["assess show 1", "drafting", "assess submit 1"]
+def claude_session():
+    def use(ident, command):
+        return {"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-5-5",
+                                                 "content": [{"type": "tool_use", "id": ident, "name": "Bash", "input": {"command": command}}]}}
+
+    def result(ident, text):
+        return {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": ident, "content": text}]},
+                "toolUseResult": {"stdout": text}}
+    return [
+        {"type": "user", "message": {"role": "user", "content": "UNRELATED work before"}},
+        use("t1", "stationhouse assess list --json"), result("t1", LIST_OUT),
+        {"type": "user", "message": {"role": "user", "content": "UNRELATED in between"}},
+        {"type": "user", "message": {"role": "user", "content": "please assess incident one <system-reminder>INJECTED context</system-reminder>"}},
+        {"type": "user", "isMeta": True, "message": {"role": "user", "content": "INJECTED caveat"}},
+        use("t2", SHOW), result("t2", CARD),
+        {"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-5-5", "content": [
+            {"type": "thinking", "thinking": "THINKING about it", "signature": "sig"},
+            {"type": "text", "text": "Drafting; my key is sk-abcdefghijklmnopqrstuvwx, mail ada@example.com"},
+            {"type": "tool_use", "id": "t3", "name": "Write", "input": {"file_path": "answers.json", "content": "FILE-CONTENTS"}}]}},
+        result("t3", "TOOL-OUTPUT written"),
+        {"type": "user", "isSidechain": True, "message": {"role": "user", "content": "UNRELATED subagent prompt"}},
+        {"type": "attachment", "attachment": {"content": "INJECTED hook output"}},
+        {"type": "file-history-snapshot", "snapshot": {"file": "FILE-CONTENTS"}},
+        {"type": "user", "message": {"role": "user", "content": "the person says: looks right"}},
+        {"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-5-5", "content": [{"type": "text", "text": "Submitting it."}]}},
+        use("t4", SUBMIT_CMD), result("t4", "TOOL-OUTPUT submitted"),
+        {"type": "user", "message": {"role": "user", "content": "UNRELATED work after"}},
+    ]
 
 
-def test_pi_sessions_are_found_under_their_directory_slug(tmp_path):
-    home, cwd = tmp_path / "home", tmp_path / "w" / "my.repo"
-    cwd.mkdir(parents=True)
-    slug = "--" + str(cwd.resolve()).lstrip("/").replace("/", "-") + "--"
-    sessions = home / ".pi" / "agent" / "sessions" / slug
-    sessions.mkdir(parents=True)
-    (sessions / "2026-12-15T09-00-00-000Z_s1.jsonl").write_text(json.dumps({"type": "message", "text": "assess show 3"}) + "\n")
-    (sessions / "notes.txt").write_text("assess show 3")
-    assert assess.find_log(assess.mention_pattern("3", None), "pi", None, cwd, home) == (sessions / "2026-12-15T09-00-00-000Z_s1.jsonl", "pi")
+def codex_session():
+    def call(ident, command):
+        return {"type": "response_item", "payload": {"type": "function_call", "name": "shell", "call_id": ident,
+                                                     "arguments": json.dumps({"command": ["bash", "-lc", command]})}}
+
+    def output(ident, text):
+        return {"type": "response_item", "payload": {"type": "function_call_output", "call_id": ident, "output": json.dumps({"output": text})}}
+
+    def said(role, text):
+        part = "input_text" if role == "user" else "output_text"
+        return {"type": "response_item", "payload": {"type": "message", "role": role, "content": [{"type": part, "text": text}]}}
+    return [
+        {"type": "session_meta", "payload": {"id": "s", "cwd": "/w", "instructions": "INJECTED agents file"}},
+        said("user", "UNRELATED work before"),
+        call("c1", "stationhouse assess list --json"), output("c1", LIST_OUT),
+        {"type": "turn_context", "payload": {"cwd": "/w", "model": "gpt-5-codex"}},
+        said("user", "<environment_context>INJECTED cwd</environment_context>"),
+        said("user", "please assess incident one"),
+        call("c2", SHOW), output("c2", CARD),
+        {"type": "response_item", "payload": {"type": "reasoning", "summary": [{"type": "summary_text", "text": "THINKING"}]}},
+        said("assistant", "Drafting; my key is sk-abcdefghijklmnopqrstuvwx, mail ada@example.com"),
+        {"type": "response_item", "payload": {"type": "custom_tool_call", "call_id": "c3", "name": "apply_patch", "input": "*** Add File: a.json\n+FILE-CONTENTS"}},
+        {"type": "response_item", "payload": {"type": "custom_tool_call_output", "call_id": "c3", "output": "TOOL-OUTPUT"}},
+        {"type": "event_msg", "payload": {"type": "exec_command_end", "stdout": "TOOL-OUTPUT"}},
+        said("user", "the person says: looks right"),
+        said("assistant", "Submitting it."),
+        call("c4", SUBMIT_CMD), output("c4", "TOOL-OUTPUT submitted"),
+        said("user", "UNRELATED work after"),
+    ]
 
 
-def _antigravity(home, conversation, workspace, text, mtime):
-    logs = home / ".gemini" / "antigravity-cli" / "brain" / conversation / ".system_generated" / "logs"
-    logs.mkdir(parents=True)
-    path = logs / "transcript_full.jsonl"
-    path.write_text(json.dumps({"type": "USER_INPUT", "content": text}) + "\n")
-    import os
-    os.utime(path, (mtime, mtime))
+def antigravity_session():
+    def plan(command, text=None):
+        step = {"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "gemini-4-neon", "thinking": "THINKING",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": command, "toolSummary": "x"}}]}
+        return {**step, "content": text} if text else step
+
+    def generic(text):
+        return {"type": "GENERIC", "source": "MODEL", "content": text}
+    return [
+        {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "<USER_REQUEST>UNRELATED work before</USER_REQUEST>"},
+        plan("stationhouse assess list --json"), generic(LIST_OUT),
+        {"type": "USER_INPUT", "source": "USER_EXPLICIT",
+         "content": "<USER_REQUEST>please assess incident one</USER_REQUEST><ADDITIONAL_METADATA>INJECTED open files</ADDITIONAL_METADATA>"},
+        plan(SHOW), generic(CARD),
+        {"type": "PLANNER_RESPONSE", "source": "MODEL", "model": "gemini-4-neon", "content": "Drafting; my key is sk-abcdefghijklmnopqrstuvwx, mail ada@example.com",
+         "tool_calls": [{"name": "write_to_file", "args": {"TargetFile": "a.json", "CodeContent": "FILE-CONTENTS"}}]},
+        generic("TOOL-OUTPUT written"),
+        {"type": "SYSTEM_MESSAGE", "source": "SYSTEM", "content": "INJECTED system"},
+        {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "<USER_REQUEST>the person says: looks right</USER_REQUEST>"},
+        plan(SUBMIT_CMD, "Submitting it."), generic("TOOL-OUTPUT submitted"),
+        {"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "<USER_REQUEST>UNRELATED work after</USER_REQUEST>"},
+    ]
+
+
+def pi_session():
+    def call(ident, command, text=None):
+        content = ([{"type": "text", "text": text}] if text else []) + [{"type": "toolCall", "id": ident, "name": "bash", "arguments": {"command": command}}]
+        return {"type": "message", "message": {"role": "assistant", "provider": "anthropic", "model": "claude-sonnet-5-5", "content": content}}
+
+    def result(ident, text):
+        return {"type": "message", "message": {"role": "toolResult", "toolCallId": ident, "toolName": "bash", "content": [{"type": "text", "text": text}]}}
+
+    def user(text):
+        return {"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}
+    return [
+        {"type": "session", "version": 3, "id": "s", "cwd": "/w"},
+        user("UNRELATED work before"),
+        call("p1", "stationhouse assess list --json"), result("p1", LIST_OUT),
+        user("please assess incident one"),
+        call("p2", SHOW), result("p2", CARD),
+        {"type": "message", "message": {"role": "assistant", "model": "claude-sonnet-5-5", "content": [
+            {"type": "thinking", "thinking": "THINKING"},
+            {"type": "text", "text": "Drafting; my key is sk-abcdefghijklmnopqrstuvwx, mail ada@example.com"},
+            {"type": "toolCall", "id": "p3", "name": "write", "arguments": {"path": "a.json", "content": "FILE-CONTENTS"}}]}},
+        result("p3", "TOOL-OUTPUT written"),
+        {"type": "message", "message": {"role": "bashExecution", "command": "cat secrets", "output": "TOOL-OUTPUT bash"}},
+        {"type": "model_change", "provider": "anthropic", "modelId": "claude-sonnet-5-5"},
+        user("the person says: looks right"),
+        call("p4", SUBMIT_CMD, "Submitting it."), result("p4", "TOOL-OUTPUT submitted"),
+        user("UNRELATED work after"),
+    ]
+
+
+SESSIONS = {"claude-code": claude_session, "codex": codex_session, "antigravity": antigravity_session, "pi": pi_session}
+MODELS = {"claude-code": "claude-opus-5-5", "codex": "gpt-5-codex", "antigravity": "gemini-4-neon", "pi": "claude-sonnet-5-5"}
+
+
+def write_log(path: Path, entries, mtime=None):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(e) for e in entries) + "\n")
+    if mtime is not None:
+        import os
+        os.utime(path, (mtime, mtime))
+    return path
+
+
+def log_path(agent: str, home: Path, cwd: Path, name="s1") -> Path:
+    """Where each harness keeps a session log for `cwd`."""
+    if agent == "claude-code":
+        return home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(cwd.resolve())) / f"{name}.jsonl"
+    if agent == "codex":
+        return home / ".codex" / "sessions" / "2026" / "12" / "15" / f"rollout-{name}.jsonl"
+    if agent == "antigravity":
+        return home / ".gemini" / "antigravity-cli" / "brain" / name / ".system_generated" / "logs" / "transcript_full.jsonl"
+    return home / ".pi" / "agent" / "sessions" / ("--" + str(cwd.resolve()).lstrip("/").replace("/", "-") + "--") / f"2026-12-15_{name}.jsonl"
+
+
+def sent_text(api) -> tuple[str, dict]:
+    [trace] = calls(api, "POST", f"{BASE}/assessments/{MINE['id']}/trace")
+    return gzip.decompress(base64.b64decode(trace["body"]["gzipBase64"])).decode(), trace["body"]
+
+
+INCIDENT = assess.Incident(TASK, 1)
+
+
+@pytest.mark.parametrize("agent", list(SESSIONS))
+def test_each_harness_sends_only_the_conversation_of_this_assessment(agent, tmp_path):
+    entries = SESSIONS[agent]()
+    lines = [json.dumps(e) for e in entries]
+    stretch = assess.select(assess._entries(lines), agent, INCIDENT)
+    assert stretch.found and not stretch.ambiguous
+    text, counts = assess.redact(lines, agent, stretch)
+    for secret in SECRETS:
+        assert secret not in text, (agent, secret)
+    for words in ("Drafting; my key is [REDACTED], mail [REDACTED]", "the person says: looks right", "Submitting it."):
+        assert words in text, (agent, words)
+    # The request came before the `assess show` that opened the incident: outside the stretch.
+    assert "please assess incident one" not in text
+    # No tool call survives, nor its name or arguments; the model does, where the server reads it.
+    assert "assess show" not in text and "assess submit" not in text
+    for marker in ("tool_use", "tool_result", "toolCall", "toolResult", "function_call", "custom_tool_call", "tool_calls", '"name"', '"input"', '"arguments"'):
+        assert marker not in text, (agent, marker)
+    sent = [json.loads(line) for line in text.splitlines()]
+    assert MODELS[agent] in json.dumps(sent)
+    assert counts["secrets"] == 2 and counts["lines"] == len(sent) and counts["entriesDropped"] > 0
+
+
+def test_what_is_kept_has_the_shape_the_server_reads_the_model_from():
+    # The shapes src/server/incidents/trace-model.ts reads: Claude Code's and pi's assistant message.model,
+    # Codex's turn_context payload.model, Antigravity's PLANNER_RESPONSE model.
+    def kept(agent):
+        lines = [json.dumps(e) for e in SESSIONS[agent]()]
+        stretch = assess.Stretch(0, len(lines) - 1)
+        return [json.loads(line) for line in assess.redact(lines, agent, stretch)[0].splitlines()]
+    assert {"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-5-5", "content": [{"type": "text", "text": "Submitting it."}]}} in kept("claude-code")
+    assert {"type": "turn_context", "payload": {"model": "gpt-5-codex"}} in kept("codex")
+    assert {"type": "PLANNER_RESPONSE", "model": "gemini-4-neon", "content": "Submitting it."} in kept("antigravity")
+    assert {"type": "message", "message": {"role": "assistant", "model": "claude-sonnet-5-5", "content": [{"type": "text", "text": "Submitting it."}]}} in kept("pi")
+    # Codex's session_meta keeps nothing but a model (here it has none, so it goes).
+    assert not [e for e in kept("codex") if e["type"] == "session_meta"]
+
+
+def _select(entries, agent="claude-code", incident=INCIDENT):
+    return assess.select([e for e in entries], agent, incident)
+
+
+def _use(ident, command):
+    return {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": ident, "name": "Bash", "input": {"command": command}}]}}
+
+
+def _result(ident, text):
+    return {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": ident, "content": text}]}}
+
+
+def test_the_start_is_the_latest_show_or_next_of_this_incident_never_a_list_that_names_it():
+    entries = [
+        _use("a", "stationhouse assess list --json"), _result("a", LIST_OUT),   # 0, 1: names every incident
+        _use("b", "stationhouse assess show 1"), _result("b", CARD),            # 2, 3: an earlier look at it
+        _use("c", "stationhouse assess next"), _result("c", CARD),              # 4, 5: `next` gave this one
+        {"type": "user", "message": {"role": "user", "content": "go"}},          # 6
+        _use("d", SUBMIT_CMD),                                                   # 7
+    ]
+    stretch = _select(entries)
+    assert (stretch.start, stretch.end, stretch.ambiguous) == (4, 7, None)
+    # `assess list` alone never starts one, however it names the incident.
+    stretch = _select([_use("a", "stationhouse assess list"), _result("a", LIST_OUT), _use("d", SUBMIT_CMD)])
+    assert stretch.found and stretch.ambiguous and "began" in stretch.ambiguous
+
+
+def test_a_next_that_gave_another_incident_or_work_on_another_one_inside_is_ambiguous():
+    other_card = f"#2  Assess: Other\n{OTHER}"
+    # `next` gave incident 2, then this one was opened, but 2 was submitted in the middle.
+    entries = [_use("a", "stationhouse assess show 1"), _result("a", CARD), _use("b", "stationhouse assess next"), _result("b", other_card),
+               _use("c", "stationhouse assess submit 2 --file b.json"), _use("d", SUBMIT_CMD)]
+    assert "another incident" in _select(entries).ambiguous
+    # A `next` that gave another incident, before this one's `show`, is outside: fine.
+    entries = [_use("b", "stationhouse assess next"), _result("b", other_card), _use("a", "stationhouse assess show #1"), _result("a", CARD), _use("d", SUBMIT_CMD)]
+    assert (_select(entries).start, _select(entries).end) == (2, 4)
+
+
+def test_incidents_are_named_by_whole_tokens_number_or_id():
+    assert assess.invocations("stationhouse assess submit --file a.json --agent pi #12 --json") == [("submit", "#12")]
+    assert assess.invocations("cd x && stationhouse assess show 1; stationhouse assess list") == [("show", "1"), ("list", None)]
+    assert INCIDENT.is_this("#1") and INCIDENT.is_this(TASK.upper()) and INCIDENT.is_this("'1'")
+    assert not INCIDENT.is_this("12") and not INCIDENT.is_this("10") and not INCIDENT.is_this(TASK + "0")
+    assert INCIDENT.shown_in(f"card {TASK}") and INCIDENT.shown_in("#1  Assess") and INCIDENT.shown_in('{"number": 1}')
+    assert not INCIDENT.shown_in("PR#1 merged")
+    assert not INCIDENT.shown_in('"number": 12') and not INCIDENT.shown_in("#12")
+    # A session about incident 12 isn't this one's.
+    assert not _select([_use("a", "stationhouse assess show 12"), _use("b", "stationhouse assess submit 12 --file a")]).found
+
+
+@pytest.fixture
+def work(tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    return work
+
+
+def test_with_consent_the_stretch_goes_cut_down_and_scrubbed(agreed, capsys, answers_file, work, monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    write_log(log_path("claude-code", Path.home(), work), claude_session())
+    code, out, err = run(capsys, "assess", "submit", TASK, "--file", answers_file, "--json")
+    assert code == 0, err
+    # In --json, the id and commitment go to stderr first, so stdout stays one JSON document.
+    assert err.startswith(f"Assessment {MINE['id']} submitted. Its commitment: ")
+    text, body = sent_text(agreed)
+    assert body["agent"] == "claude-code" and body["consentVersion"] == fixture("incident-consent")["consent"]["version"]
+    for secret in SECRETS:
+        assert secret not in text
+    assert "Submitting it." in text and '"model": "claude-opus-5-5"' in text
+    assert set(body["redaction"]) <= {"linesOutside", "unreadableLines", "entriesDropped", "injectedRemoved", "textsTrimmed", "secrets", "lines"}
+    assert all(isinstance(v, int) and v >= 0 for v in body["redaction"].values())
+    assert json.loads(out)["trace"]["sent"] is True
+
+
+def test_an_ambiguous_transcript_sends_nothing_and_says_why(agreed, capsys, answers_file, work, monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    write_log(log_path("claude-code", Path.home(), work), [_use("a", "stationhouse assess list"), _result("a", LIST_OUT), _use("d", SUBMIT_CMD)])
+    code, out, err = run(capsys, "assess", "submit", TASK, "--file", answers_file)
+    assert code == 0 and "It's final." in out
+    assert "transcript not attached: the transcript doesn't show where the work on this incident began" in err
+    assert not calls(agreed, "POST", f"{BASE}/assessments/{MINE['id']}/trace")
+
+
+def test_the_named_claude_code_session_is_the_one_sent_even_with_the_flag(agreed, capsys, answers_file, work, monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "the-session")
+    # A newer log here has this assessment too, but the harness named its session, in another project.
+    named = write_log(log_path("claude-code", Path.home(), tmp_path / "elsewhere", "the-session"),
+                      [_use("a", SHOW), {"type": "user", "message": {"role": "user", "content": "NAMED session"}}, _use("b", SUBMIT_CMD)], mtime=1)
+    write_log(log_path("claude-code", Path.home(), work, "newer"), claude_session())
+    code, _, err = run(capsys, "assess", "submit", TASK, "--file", answers_file, "--agent", "claude-code")
+    assert code == 0, err
+    assert "NAMED session" in sent_text(agreed)[0]
+    assert named.exists()
+
+
+@pytest.mark.parametrize("flag", ["none", "other"])
+def test_agent_none_or_other_looks_for_no_transcript_at_all(agreed, capsys, answers_file, work, monkeypatch, flag):
+    write_log(log_path("claude-code", Path.home(), work), claude_session())
+    monkeypatch.setattr(assess, "find_log", lambda *a, **k: pytest.fail("looked for a transcript"))
+    code, out, err = run(capsys, "assess", "submit", TASK, "--file", answers_file, "--agent", flag, "--json")
+    assert code == 0, err
+    assert json.loads(out)["trace"] == {"sent": False, "reason": f"--agent {flag}"}
+    assert not calls(agreed, "GET", f"{BASE}/trace-consent")
+
+
+def test_a_known_agent_is_looked_for_only_in_its_own_harness(agreed, capsys, answers_file, work, monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    write_log(log_path("codex", Path.home(), work), codex_session())
+    code, _, err = run(capsys, "assess", "submit", TASK, "--file", answers_file)
+    assert code == 0
+    assert "no coding agent's session log here has this incident's `assess submit`" in err
+    assert not calls(agreed, "POST", f"{BASE}/assessments/{MINE['id']}/trace")
+
+
+def test_with_no_agent_found_every_harness_is_searched_newest_first_across_them(tmp_path):
+    home, cwd = tmp_path / "home", tmp_path / "repo"
+    cwd.mkdir()
+    # 250 old Claude Code logs, then a newer pi one and an older Codex one: the pi one is found, and the
+    # cap of 200 falls on the oldest, whichever harness they're from.
+    for n in range(250):
+        write_log(log_path("claude-code", home, cwd, f"old{n}"), [{"type": "user", "message": {"role": "user", "content": "x"}}], mtime=1000 + n)
+    write_log(log_path("codex", home, cwd), codex_session(), mtime=5000)
+    pi = write_log(log_path("pi", home, cwd), pi_session(), mtime=6000)
+    listed = assess.candidates("none", None, home, cwd)
+    assert len(listed) == assess.MAX_LOGS and listed[0] == (pi, "pi") and listed[1][1] == "codex"
+    found = assess.find_log(INCIDENT, "none", None, cwd, home)
+    assert found[:2] == (pi, "pi")
+    assert assess.candidates("other", None, home, cwd) == []
+    assert {name for _, name in assess.candidates("codex", None, home, cwd)} == {"codex"}
+
+
+def test_an_older_log_without_this_submit_is_skipped_and_an_ambiguous_newest_one_stops_the_search(tmp_path):
+    home, cwd = tmp_path / "home", tmp_path / "repo"
+    cwd.mkdir()
+    good = write_log(log_path("claude-code", home, cwd, "good"), claude_session(), mtime=100)
+    write_log(log_path("claude-code", home, cwd, "mentions"), [_use("a", "stationhouse assess show 1")], mtime=200)
+    assert assess.find_log(INCIDENT, "claude-code", None, cwd, home)[0] == good
+    write_log(log_path("claude-code", home, cwd, "ambiguous"), [_use("a", "stationhouse assess list"), _result("a", LIST_OUT), _use("b", SUBMIT_CMD)], mtime=300)
+    path, _, _, stretch = assess.find_log(INCIDENT, "claude-code", None, cwd, home)
+    assert path.name == "ambiguous.jsonl" and stretch.ambiguous
+
+
+def _antigravity_db(home, conversation, workspace):
     db = home / ".gemini" / "antigravity-cli" / "conversations"
     db.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(db / f"{conversation}.db")
@@ -399,24 +647,47 @@ def _antigravity(home, conversation, workspace, text, mtime):
     con.execute("INSERT INTO trajectory_metadata_blob VALUES ('main', ?)", (b"\x0a" + bytes([len(uri)]) + uri + b"z\x02xy",))
     con.commit()
     con.close()
-    return path
 
 
 def test_antigravity_prefers_a_conversation_in_this_directory_then_the_newest(tmp_path):
     home, cwd = tmp_path / "home", tmp_path / "repo"
     cwd.mkdir()
-    here = _antigravity(home, "c-here", str(cwd.resolve()), "assess show 4", mtime=100)
-    _antigravity(home, "c-elsewhere", str(cwd.resolve()) + "-other", "assess show 4", mtime=200)
+    here = write_log(log_path("antigravity", home, cwd, "c-here"), antigravity_session(), mtime=100)
+    write_log(log_path("antigravity", home, cwd, "c-elsewhere"), antigravity_session(), mtime=200)
+    _antigravity_db(home, "c-here", str(cwd.resolve()))
+    _antigravity_db(home, "c-elsewhere", str(cwd.resolve()) + "-other")
     assert assess.antigravity_workspaces(home, "c-here") == {str(cwd.resolve())}
-    assert assess.find_log(assess.mention_pattern("4", None), "antigravity", None, cwd, home) == (here, "antigravity")
+    assert assess.find_log(INCIDENT, "antigravity", None, cwd, home)[:2] == (here, "antigravity")
     # Nothing written beside the conversation's record by reading it.
     assert sorted(p.name for p in (home / ".gemini" / "antigravity-cli" / "conversations").iterdir()) == ["c-elsewhere.db", "c-here.db"]
 
 
-def test_unknown_agent_looks_in_every_harness(tmp_path):
-    home, cwd = tmp_path / "home", tmp_path / "repo"
-    cwd.mkdir()
-    codex = home / ".codex" / "sessions" / "2026" / "12"
-    codex.mkdir(parents=True)
-    (codex / "rollout-1.jsonl").write_text(json.dumps({"type": "turn_context", "payload": {"model": "gpt-5-codex"}, "text": "assess submit 5"}) + "\n")
-    assert assess.find_log(assess.mention_pattern("5", None), "none", None, cwd, home) == (codex / "rollout-1.jsonl", "codex")
+def test_pi_sessions_are_found_under_their_directory_slug(tmp_path):
+    home, cwd = tmp_path / "home", tmp_path / "w" / "my.repo"
+    cwd.mkdir(parents=True)
+    path = write_log(log_path("pi", home, cwd), pi_session())
+    (path.parent / "notes.txt").write_text(SUBMIT_CMD)
+    assert assess.find_log(INCIDENT, "pi", None, cwd, home)[:2] == (path, "pi")
+
+
+# ---------------------------------------------------------------- the fixtures' commitments
+
+def commitment(assessment: dict) -> str:
+    """The recipe in docs/contributor-api.md, from the served fields alone."""
+    p = assessment["provenance"]
+    payload = {
+        "domain": f"stationhouse/assessment-commitment/{p['commitmentVersion']}",
+        "incident_id": assessment["incidentId"], "task_id": assessment["taskId"], "github_id": assessment["githubId"],
+        "schema_version": assessment["schemaVersion"], "answers": assessment["answers"], "submitted_at": assessment["submittedAt"],
+        "via": p["via"], "agent": p["agent"], "agent_name": p["agentName"], "model": p["model"], "salt": p["commitmentSalt"],
+    }
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def test_every_commitment_in_the_fixtures_recomputes_from_its_own_fields():
+    assert commitment(MINE) == MINE["provenance"]["commitment"]
+    revealed = fixture("incident-submit-late")["assessment"]["assessments"]
+    assert len(revealed) == 3
+    for a in revealed:
+        assert commitment(a) == a["provenance"]["commitment"]
