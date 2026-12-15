@@ -273,7 +273,7 @@ def test_a_submission_while_the_reveal_is_held_keeps_the_answers_and_says_to_sen
     code, out, err = run(capsys, "assess", "submit", TASK, "--file", answers_file)
     assert code == 1 and out == ""
     assert err.startswith(body["error"])
-    assert f"still in {answers_file}: run `stationhouse assess submit {TASK} --file {answers_file}` once it's revealed." in err
+    assert f"are still in {answers_file}. Once the incident is revealed, `stationhouse assess submit {TASK} --file {answers_file}` posts them as a public comment (not a counted assessment)" in err
     assert Path(answers_file).read_text() == before
     assert [c["path"] for c in incidents.calls] == [f"{BASE}/{TASK}/assessment"], "no transcript, nothing else"
     code, out, _ = run(capsys, "assess", "submit", TASK, "--file", answers_file, "--json")
@@ -293,9 +293,9 @@ def test_piped_answers_refused_while_the_reveal_is_held_are_kept_in_a_private_fi
             path = Path(answer["answersFile"])
             assert answer == {"status": "reveal-pending", "counted": False, "message": body["error"], "answersFile": str(path)}
         else:
-            [path_text] = re.findall(r"still in (\S+): run", err)
+            [path_text] = re.findall(r"are still in (\S+)\. Once", err)
             path = Path(path_text)
-            assert f"run `stationhouse assess submit {TASK} --file {path}` once it's revealed." in err
+            assert f"`stationhouse assess submit {TASK} --file {path}` posts them as a public comment" in err
         # Under the CLI's own config directory, readable by this user only, holding exactly what was piped.
         assert path.parent == tmp_path / "cfg" / "stationhouse" / "kept-answers"
         assert path.stat().st_mode & 0o777 == 0o600
@@ -374,7 +374,7 @@ def test_piped_answers_that_cant_go_under_the_config_directory_go_to_a_private_t
             assert out == ""
             [path_text] = re.findall(r"private temporary file, (\S+) \(the system may clear it", err)
             path = Path(path_text)
-            assert f"run `stationhouse assess submit {TASK} --file {path}` once it's revealed." in err
+            assert f"`stationhouse assess submit {TASK} --file {path}` posts them as a public comment" in err
         assert path.parent == system_tmp
         assert path.stat().st_mode & 0o777 == 0o600
         assert assess.read_answers(str(path)) == MINE["answers"], "sendable again as it is"
@@ -392,8 +392,10 @@ def test_piped_answers_that_cant_be_kept_anywhere_are_printed_only_when_asked(in
     assert code == 1 and out == ""
     assert err.startswith(body["error"])
     assert "they weren't kept: no file could be written (" in err and "then the temp directory:" in err
-    assert "Whatever you piped in (the file or command it came from) still has them" in err
-    assert "run this again with --print-answers-on-failure" in err
+    # Never promises the input still has them (a one-shot command's output is gone), never suggests resending.
+    assert "They may be lost" in err and "Save whatever you still have to a local file now" in err
+    assert "still has them" not in err and "run this again" not in err
+    assert "sending them again posts them as a public comment" in err
     for answer in MINE["answers"].values():
         assert len(answer) < 20 or answer not in err
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"answers": MINE["answers"]})))
@@ -415,10 +417,10 @@ def test_piped_answers_that_cant_be_kept_anywhere_are_printed_only_when_asked(in
 
 def test_the_retry_command_quotes_the_task_for_the_shell():
     [_, line] = assess.reveal_pending_lines("held", "#12", "/tmp/my answers.json")
-    assert "run `stationhouse assess submit '#12' --file '/tmp/my answers.json'` once it's revealed." in line
+    assert "`stationhouse assess submit '#12' --file '/tmp/my answers.json'` posts them as a public comment" in line
     for printed in (False, True):
         [_, line] = assess.unkept_lines("held", "#12", "why", printed)
-        assert "stationhouse assess submit '#12' --file <that file>" in line
+        assert "assess submit" not in line and "public comment" in line, "unkept: no resend suggested"
 
 
 def test_signed_out_it_asks_to_sign_in(api, capsys):
@@ -781,6 +783,21 @@ def test_a_marker_is_exactly_one_stationhouse_assess_next_show_or_submit():
                     "uv run stationhouse assess show 1", "stationhouse assess show 1 2", "stationhouse assess submit 1 --file", "stationhouse assess show '1",
                     "stationhouse assess show --help", "FOO=1 stationhouse assess next", "stationhouse assess next &"):
         assert m(command) is assess.UNCLEAR, command
+
+
+def test_markers_know_every_option_the_cli_takes():
+    # A submit run with an option the markers don't know is unclear, so its transcript is never sent:
+    # every option `assess submit` takes must be a marker flag or a marker option.
+    parser = cli.build_parser()
+    submit = parser._subparsers._group_actions[0].choices["assess"]._subparsers._group_actions[0].choices["submit"]
+    flags, valued = assess.MARKERS["submit"]
+    for action in submit._actions:
+        for option in action.option_strings:
+            if option in ("-h", "--help"):
+                continue
+            assert option in (flags if action.nargs == 0 else valued), option
+    m = assess.command_marker
+    assert repr(m("stationhouse assess submit 1 --file - --print-answers-on-failure")) == "Marker('submit', '1', False)"
 
 
 def test_the_card_a_next_printed_is_read_from_its_header_or_its_json_never_from_its_body():

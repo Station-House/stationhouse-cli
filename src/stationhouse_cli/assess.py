@@ -231,7 +231,8 @@ PROGRAMS = {"stationhouse", "sth"}
 MARKERS = {
     "next": ({"--json"}, set()),
     "show": ({"--json"}, set()),
-    "submit": ({"--json", "--no-trace"}, {"--file", "--agent", "--agent-name", "--model", "--transcript"}),
+    # Keep in step with `assess submit`'s options in cli.py (test_markers_know_every_option_the_cli_takes).
+    "submit": ({"--json", "--no-trace", "--print-answers-on-failure"}, {"--file", "--agent", "--agent-name", "--model", "--transcript"}),
 }
 # Mentions the CLI's `assess` at all: a command that does and isn't one clean marker is ambiguous.
 MENTIONS_ASSESS = re.compile(r"\b(?:stationhouse|sth)\b[\s\S]*\bassess\b")
@@ -923,7 +924,9 @@ def reveal_pending_lines(message: str, task: str, path: str, temporary: bool = F
     `temporary`: kept in the system's temp directory, which may be cleared: copy them somewhere safe."""
     where = (f"couldn't be kept under the CLI's config directory, so they're in a private temporary file, {path} "
              "(the system may clear it: copy it somewhere safe)" if temporary else f"are still in {path}")
-    return [message, f"Your answers weren't sent anywhere else and {where}: run `stationhouse assess submit {shlex.quote(task)} --file {shlex.quote(path)}` once it's revealed."]
+    return [message, f"Your answers weren't sent anywhere else and {where}. Once the incident is revealed, "
+                     f"`stationhouse assess submit {shlex.quote(task)} --file {shlex.quote(path)}` posts them as a public comment "
+                     "(not a counted assessment): send them only if you want that."]
 
 
 PRINT_ANSWERS_FLAG = "--print-answers-on-failure"
@@ -932,17 +935,19 @@ PRINT_ANSWERS_FLAG = "--print-answers-on-failure"
 def unkept_lines(message: str, task: str, why: str, printed: bool) -> list[str]:
     """What `assess submit` says when piped answers held for the public log couldn't be kept in any file
     (keep_answers failed): the platform's message and why. `printed` (PRINT_ANSWERS_FLAG given): they're
-    on stdout, to save and send again. Otherwise they aren't printed anywhere: whatever was piped in still
-    has them, and the flag prints them."""
-    command = f"stationhouse assess submit {shlex.quote(task)} --file <that file>"
+    on stdout, to save. Otherwise they aren't printed anywhere. What was piped in may still have them, or
+    may not (a one-shot command's output is gone): the message says they may be lost,
+    and never suggests sending again, which after the reveal posts a public comment."""
+    after = ("Once the incident is revealed, sending them again posts them as a public comment, not a counted assessment: "
+             "do that only if you want it.")
     if printed:
         return [message, f"Your answers weren't sent anywhere else, and couldn't be kept in a file ({why}), so they're printed on stdout, "
-                         f"as {PRINT_ANSWERS_FLAG} asked: save them to a file, then run `{command}` once it's revealed."]
+                         f"as {PRINT_ANSWERS_FLAG} asked: save them to a file now. {after}"]
     return [
         message,
-        f"Your answers weren't sent anywhere else, and they weren't kept: no file could be written ({why}). "
-        "Whatever you piped in (the file or command it came from) still has them: save them from there to a file, then run "
-        f"`{command}` once it's revealed. To have them printed on stdout instead, run this again with {PRINT_ANSWERS_FLAG}.",
+        f"Your answers weren't sent anywhere else, and they weren't kept: no file could be written ({why}). They may be lost: "
+        "if what you piped in came from a file, it's still there; if it came from a command's output, that output is gone "
+        f"unless you saved it. Save whatever you still have to a local file now. {after}",
     ]
 
 

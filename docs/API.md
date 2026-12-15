@@ -215,7 +215,7 @@ assessment until all three are in. While the project is admin-only, every one of
 `--file` as given, or, piped (`--file -`), a private file under the CLI's config directory
 (`kept-answers/`, 0600), else a private temporary file in the system's temp directory (0600; `--json`:
 `answersFileTemporary: true`). If neither can be written, the answers aren't printed (stdout may be a
-log): it says they weren't kept and that whatever was piped in still has them; `--print-answers-on-failure`
+log): it says they weren't kept and may be lost (save whatever is left locally; resent after the reveal they'd be a public comment); `--print-answers-on-failure`
 prints them on stdout instead (`--json`: `answers`, with `answersFile` null and `keepError`). Its
 `--agent` defaults to the agent it runs under: Claude Code (`CLAUDECODE=1`; `CLAUDE_CODE_SESSION_ID`
 names its session), Codex (`CODEX_SANDBOX`), else the first of `claude`, `codex`, `agy` (Antigravity)
