@@ -8,6 +8,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import re
 from pathlib import Path
 
@@ -303,6 +304,69 @@ def test_piped_answers_refused_while_the_reveal_is_held_are_kept_in_a_private_fi
         assert assess.read_answers(str(path)) == MINE["answers"], "sendable again as it is"
         kept_paths.append(path)
     assert kept_paths[0] != kept_paths[1], "one file each, never overwritten"
+
+
+def test_kept_answers_are_escaped_json_so_a_lone_surrogate_is_kept_too(incidents, capsys, monkeypatch, tmp_path):
+    incidents.routes[("POST", f"{BASE}/{TASK}/assessment")] = (409, fixture("incident-submit-reveal-pending"))
+    odd = {**MINE["answers"], "risk": "\ud800"}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"answers": odd})))
+    code, out, err = run(capsys, "assess", "submit", TASK, "--file", "-", "--json")
+    assert code == 1
+    path = Path(json.loads(out)["answersFile"])
+    assert path.read_bytes().isascii()
+    assert json.loads(path.read_text()) == {"answers": odd}
+
+
+def test_kept_answers_without_fchmod_and_the_descriptor_closed_when_fdopen_fails(monkeypatch, tmp_path):
+    monkeypatch.setattr(assess, "config_dir", lambda: tmp_path / "cfg")
+    # Windows has no os.fchmod: mkstemp's 0600 stands.
+    monkeypatch.delattr(assess.os, "fchmod")
+    path = assess.keep_answers("12", {"risk": "low"})
+    assert json.loads(path.read_text()) == {"answers": {"risk": "low"}}
+    opened = []
+    real_mkstemp = assess.tempfile.mkstemp
+
+    def mkstemp(**kwargs):
+        fd, name = real_mkstemp(**kwargs)
+        opened.append((fd, name))
+        return fd, name
+
+    def fdopen(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(assess.tempfile, "mkstemp", mkstemp)
+    monkeypatch.setattr(assess.os, "fdopen", fdopen)
+    with pytest.raises(OSError):
+        assess.keep_answers("12", {"risk": "low"})
+    [(fd, name)] = opened
+    with pytest.raises(OSError):
+        os.fstat(fd)  # closed
+    assert Path(name).exists(), "nothing written is deleted"
+
+
+def test_piped_answers_that_cant_be_kept_are_printed_with_why(incidents, capsys, monkeypatch, tmp_path):
+    body = fixture("incident-submit-reveal-pending")
+    incidents.routes[("POST", f"{BASE}/{TASK}/assessment")] = (409, body)
+    blocker = tmp_path / "not-a-folder"
+    blocker.write_text("a file where the config folder would be")
+    monkeypatch.setattr(assess, "config_dir", lambda: blocker)
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"answers": MINE["answers"]})))
+    code, out, err = run(capsys, "assess", "submit", TASK, "--file", "-")
+    assert code == 1
+    assert err.startswith(body["error"])
+    assert "couldn't be kept in a file (" in err and "printed on stdout" in err
+    assert json.loads(out) == {"answers": MINE["answers"]}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"answers": MINE["answers"]})))
+    code, out, _ = run(capsys, "assess", "submit", TASK, "--file", "-", "--json")
+    answer = json.loads(out)
+    assert code == 1 and answer["answersFile"] is None and answer["answers"] == MINE["answers"] and answer["keepError"]
+
+
+def test_the_retry_command_quotes_the_task_for_the_shell():
+    [_, line] = assess.reveal_pending_lines("held", "#12", "/tmp/my answers.json")
+    assert "run `stationhouse assess submit '#12' --file '/tmp/my answers.json'` once it's revealed." in line
+    [_, line] = assess.unkept_lines("held", "#12", "why")
+    assert "stationhouse assess submit '#12' --file <that file>" in line
 
 
 def test_signed_out_it_asks_to_sign_in(api, capsys):

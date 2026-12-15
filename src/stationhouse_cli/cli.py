@@ -1709,12 +1709,24 @@ def cmd_assess_submit(args):
         if e.status != 409 or e.body.get("code") != assess.REVEAL_PENDING:
             raise
         # Piped in, they'd go with stdin: kept in a private file of their own, and that's where they are.
-        kept = str(assess.keep_answers(args.task_id, answers)) if args.file == "-" else args.file
-        lines = assess.reveal_pending_lines(str(e), args.task_id, kept)
+        # If that fails, they're printed instead (stdout), with why: never lost silently.
+        kept, why = args.file, None
+        if args.file == "-":
+            try:
+                kept = str(assess.keep_answers(args.task_id, answers))
+            except OSError as err:
+                kept = None
+                why = f"{err.strerror or err}: {err.filename}" if err.filename else (str(err) or type(err).__name__)
         if args.json:
-            print(json.dumps({"status": "reveal-pending", "counted": False, "message": str(e), "answersFile": kept}, indent=2))
+            out = {"status": "reveal-pending", "counted": False, "message": str(e), "answersFile": kept}
+            if kept is None:
+                out.update({"answers": answers, "keepError": why})
+            print(json.dumps(out, indent=2))
+        elif kept is None:
+            print("\n".join(assess.unkept_lines(str(e), args.task_id, why)), file=sys.stderr)
+            print(json.dumps({"answers": answers}, ensure_ascii=True, indent=2))
         else:
-            print("\n".join(lines), file=sys.stderr)
+            print("\n".join(assess.reveal_pending_lines(str(e), args.task_id, kept)), file=sys.stderr)
         return 1
     out = dict(res)
     if res.get("status") == "submitted":

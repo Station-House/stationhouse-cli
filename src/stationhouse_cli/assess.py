@@ -863,27 +863,45 @@ def render_card(card: dict) -> None:
 def keep_answers(task: str, answers: dict) -> Path:
     """Piped answers (`--file -`) the platform didn't take (held for the public log): kept in a file
     of their own, readable by this user only (0600, in a 0700 directory under the CLI's own
-    config_dir()), so nothing is lost with stdin. Its path is what to send again."""
+    config_dir()), so nothing is lost with stdin. Its path is what to send again.
+
+    Serialized first, as escaped JSON (ASCII only), so no answer, a lone surrogate included, can fail
+    the write once the file exists. Raises OSError when they couldn't be kept (the caller says so and
+    prints them); nothing written is ever deleted, and the file's descriptor is always closed."""
+    text = json.dumps({"answers": answers}, ensure_ascii=True, indent=2) + "\n"
     folder = config_dir() / "kept-answers"
     folder.mkdir(parents=True, exist_ok=True)
     os.chmod(folder, 0o700)
     safe = re.sub(r"[^A-Za-z0-9_-]+", "-", task.lstrip("#"))[:40] or "incident"
+    # mkstemp makes it 0600 on POSIX; fchmod says so again where there is one (not on Windows).
     fd, path = tempfile.mkstemp(dir=folder, prefix=f"incident-{safe}-", suffix=".json")
     try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"answers": answers}, f, ensure_ascii=False, indent=2)
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+        f = os.fdopen(fd, "w", encoding="ascii")
     except BaseException:
-        os.unlink(path)
+        os.close(fd)
         raise
+    with f:
+        f.write(text)
     return Path(path)
 
 
 def reveal_pending_lines(message: str, task: str, path: str) -> list[str]:
     """What `assess submit` says when the incident is held for the public log: the platform's message,
     and that the answers are still where they were (piped ones: where keep_answers put them), to send
-    again once it's revealed."""
-    return [message, f"Your answers weren't sent anywhere else and are still in {path}: run `stationhouse assess submit {task} --file {shlex.quote(path)}` once it's revealed."]
+    again once it's revealed. Every argument of the command is quoted for the shell (a task like #12)."""
+    return [message, f"Your answers weren't sent anywhere else and are still in {path}: run `stationhouse assess submit {shlex.quote(task)} --file {shlex.quote(path)}` once it's revealed."]
+
+
+def unkept_lines(message: str, task: str, why: str) -> list[str]:
+    """What `assess submit` says when piped answers held for the public log couldn't be kept in a file
+    (keep_answers failed): the platform's message, why, and that they're on stdout to save and send again."""
+    return [
+        message,
+        f"Your answers weren't sent anywhere else, and couldn't be kept in a file ({why}), so they're printed on stdout: "
+        f"save them to a file, then run `stationhouse assess submit {shlex.quote(task)} --file <that file>` once it's revealed.",
+    ]
 
 
 def render_consent(status: dict) -> None:
