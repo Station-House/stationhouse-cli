@@ -12,17 +12,20 @@ agent can do the work from here; the contributor stays the author.
 The transcript of the agent that helped is sent with an assessment only with the consent its human
 gave on the site, in their browser (the page `trace-consent` names). Nothing here gives or asks for
 it: an API token, the CLI's or an agent's, can't set it, and the server refuses a transcript without it.
-What's sent is only the assessment's stretch (from the agent's `assess next` or `assess show` of the
-incident to its `assess submit`, as its tool calls show them; `select`), and of that only what the person
-and the agent wrote to each other, and the model (`conversation`, an allowlist per harness): never a
-tool call, its arguments or its output. Then keys, tokens and emails are scrubbed (traces.scrub).
+Which log: the one `--transcript` names, or, under Claude Code, exactly the session it names itself;
+nothing is ever searched for (`claude_code_log`). What's sent is only the assessment's stretch, as the
+agent's own shell commands mark it (`select`): from its `assess next` (whose own output was the card)
+or `assess show` of the incident to its `assess submit`; any doubt about it and nothing is sent. Of
+that, only what the person and the agent wrote to each other, and the model (`conversation`, an
+allowlist per harness; turns the harness wrote go whole): never a tool call, its arguments or its
+output. Each string kept is scrubbed of keys, tokens and emails (traces.scrub) before it's serialised.
 """
 import base64
 import gzip
 import json
 import os
 import re
-import sqlite3
+import shlex
 import subprocess
 import sys
 import urllib.parse
@@ -43,8 +46,6 @@ BLOCKED = {
 # The executables of the agents we know, as a parent process's basename shows them.
 AGENT_EXECUTABLES = {"claude": "claude-code", "codex": "codex", "agy": "antigravity", "pi": "pi"}
 MAX_HOPS = 20
-# The most session logs looked in for a transcript.
-MAX_LOGS = 200
 # The harnesses whose transcripts are read and sent.
 TRACE_AGENTS = ("claude-code", "codex", "antigravity", "pi")
 TEXT_LIMIT = traces.TEXT_LIMIT
@@ -160,70 +161,207 @@ def detect_agent(env, parent_of, pid: int) -> tuple[str, str | None]:
 # --- which incident, and which transcript --------------------------------------------------------
 
 class Incident:
-    """The incident an assessment is of, as a transcript names it: its task's id (a UUID) and its number."""
+    """The incident an assessment is of: its task's id (a UUID) and its number, either possibly unknown."""
 
     def __init__(self, task_id: str | None, number: int | str | None):
         self.task_id = task_id.lower() if task_id and UUID.match(task_id.lower()) else None
         self.number = str(number).lstrip("#") if number is not None and str(number).lstrip("#").isdigit() else None
-        self._shown = re.compile("|".join(
-            ([rf"(?<![0-9a-f-]){re.escape(self.task_id)}(?![0-9a-f-])"] if self.task_id else [])
-            + ([rf"(?<![\w#])#{self.number}(?!\d)", rf'"number":\s*{self.number}(?!\d)'] if self.number else [])
-        ) or r"(?!)")
 
     def is_this(self, task: str | None) -> bool:
-        """Whether a command's task argument (`12`, `#12`, its id) names this incident, as a whole token."""
+        """Whether a command's task argument (`12`, `#12`, its id) names this incident, as a whole."""
         if not task:
             return False
-        task = task.strip("'\"").lstrip("#").lower()
+        task = task.lstrip("#").lower()
         return (self.number is not None and task == self.number) or (self.task_id is not None and task == self.task_id)
 
-    def shown_in(self, text: str) -> bool:
-        """Whether a command's output shows this incident's card: its id, `#12`, or `"number": 12`."""
-        return bool(self._shown.search(text))
-
-    def in_line(self, line: str) -> bool:
-        """A cheap first look at a raw log line: could it hold this incident's `assess submit`?"""
-        return "assess" in line and ((self.task_id is not None and self.task_id in line.lower())
-                                     or (self.number is not None and re.search(rf"(?<!\d){self.number}(?!\d)", line) is not None))
+    def is_card(self, task_id, number) -> bool:
+        """Whether a card's own id or number (as `card_of` reads them) is this incident's."""
+        return ((self.task_id is not None and isinstance(task_id, str) and task_id.lower() == self.task_id)
+                or (self.number is not None and number is not None and str(number) == self.number))
 
 
-# A command line that runs `stationhouse assess <sub>`: up to the end of that shell command.
-INVOCATION = re.compile(r"\bassess\s+(next|show|submit|list)\b([^\n;&|)`]*)")
-OPTIONS_WITH_VALUE = {"--file", "--agent", "--agent-name", "--model"}
+# A card as `assess next` prints it in text (render_card): its header line, `#12  <title>`, first, then
+# its URL, `…/tasks/<number or id>`, on the next line.
+CARD_HEADER = re.compile(r"^#(\d+)  [^\n]*\n(?:\S*/tasks/([0-9A-Za-z-]+)\s*$)?", re.MULTILINE)
 
 
-def invocations(text: str) -> list[tuple[str, str | None]]:
-    """The `assess` commands a tool call ran: (subcommand, its task argument for show and submit)."""
-    found = []
-    for m in INVOCATION.finditer(text):
-        sub, task, skip = m.group(1), None, False
-        if sub in ("show", "submit"):
-            for token in m.group(2).split():
-                if skip:
-                    skip = False
-                elif token.startswith("-"):
-                    skip = token in OPTIONS_WITH_VALUE
-                else:
-                    task = token
-                    break
-        found.append((sub, task))
-    return found
+def _json_document(text: str):
+    """The one JSON document a command printed (a harness may put its own lines before it), or None."""
+    text = text.replace("\r\n", "\n")
+    try:
+        return json.loads(text)
+    except ValueError:
+        pass
+    decoder = json.JSONDecoder()
+    for m in re.finditer(r"^[{\[]", text, re.MULTILINE):
+        try:
+            value, end = decoder.raw_decode(text, m.start())
+        except ValueError:
+            continue
+        if not text[end:].strip():
+            return value
+    return None
 
 
-def _strings(value) -> list[str]:
-    """Every string in a JSON value (a tool's input or output), a JSON-encoded one opened up."""
+def card_of(output: str, as_json: bool) -> tuple[str | None, str | None] | None:
+    """(task id, number) of the card an `assess next` printed, from its own output only: with --json the
+    answer's top-level `incident`; in text the card's header line (the first line `#<n>  …`, never a `#n`
+    in its body) and the URL under it. None when the output shows no card."""
+    if as_json:
+        doc = _json_document(output)
+        card = doc.get("incident") if isinstance(doc, dict) else None
+        if not isinstance(card, dict):
+            return None
+        number = card.get("number")
+        return (card.get("taskId") if isinstance(card.get("taskId"), str) else None,
+                str(number) if isinstance(number, int) and not isinstance(number, bool) else None)
+    m = CARD_HEADER.search(output.replace("\r\n", "\n"))
+    return (m.group(2), m.group(1)) if m else None
+
+
+# --- the assess commands a transcript's shell commands ran ----------------------------------------
+
+PROGRAMS = {"stationhouse", "sth"}
+# Of each `assess` subcommand that marks a stretch: its flags, and its options that take a value.
+MARKERS = {
+    "next": ({"--json"}, set()),
+    "show": ({"--json"}, set()),
+    "submit": ({"--json", "--no-trace"}, {"--file", "--agent", "--agent-name", "--model", "--transcript"}),
+}
+# Mentions the CLI's `assess` at all: a command that does and isn't one clean marker is ambiguous.
+MENTIONS_ASSESS = re.compile(r"\b(?:stationhouse|sth)\b[\s\S]*\bassess\b")
+OPERATOR_CHARS = set("();<>|&")
+
+
+class Marker:
+    """One `stationhouse assess next|show|submit` a shell command ran: its subcommand, its task argument
+    (show and submit) and whether it printed JSON."""
+
+    def __init__(self, sub: str, task: str | None, as_json: bool):
+        self.sub, self.task, self.as_json = sub, task, as_json
+
+    def __repr__(self):
+        return f"Marker({self.sub!r}, {self.task!r}, {self.as_json!r})"
+
+
+# What a command that mentions `assess` but isn't one clean marker is: nothing can be read from it.
+UNCLEAR = "unclear"
+
+
+def _tokens(command: str) -> list[str] | None:
+    """The words of a shell command, operators and redirections as words of their own; None when the
+    command has a newline, `$(` or a backtick, or doesn't parse."""
+    if "\n" in command.strip() or "`" in command or "$(" in command:
+        return None
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        return list(lexer)
+    except ValueError:
+        return None
+
+
+def marker_of(argv: list[str]):
+    """A Marker for words that are exactly one `stationhouse` (or `sth`, a path before it allowed)
+    `assess next|show|submit` with its own flags and arguments; None for one that marks nothing (`assess
+    list`, `template`, `consent`); UNCLEAR for anything else."""
+    if not argv or os.path.basename(argv[0]) not in PROGRAMS:
+        return UNCLEAR
+    at, as_json = 1, False
+    while at < len(argv) and argv[at] == "--json":
+        at, as_json = at + 1, True
+    if at + 1 >= len(argv) or argv[at] != "assess":
+        return UNCLEAR
+    sub, rest = argv[at + 1], argv[at + 2:]
+    if sub in ("list", "template", "consent"):
+        return None
+    if sub not in MARKERS:
+        return UNCLEAR
+    flags, valued = MARKERS[sub]
+    positional, at = [], 0
+    while at < len(rest):
+        word = rest[at]
+        name = word.split("=", 1)[0]
+        if word in flags:
+            as_json = as_json or word == "--json"
+        elif name in valued:
+            if "=" not in word:
+                at += 1
+                if at >= len(rest):
+                    return UNCLEAR
+        elif word.startswith("-") and not re.fullmatch(r"#?\d+", word):
+            return UNCLEAR
+        else:
+            positional.append(word)
+        at += 1
+    if len(positional) != (0 if sub == "next" else 1):
+        return UNCLEAR
+    return Marker(sub, positional[0] if positional else None, as_json)
+
+
+def command_marker(command):
+    """What one shell command (a string, or an argv list run with no shell) means for the stretch: a
+    Marker, None (nothing to do with `assess`, or `assess list|template|consent` run on its own), or
+    UNCLEAR: it mentions `stationhouse|sth … assess` but isn't exactly one invocation of it (shell
+    operators, `$(…)`, backticks, newlines, another program running it, flags it doesn't take)."""
+    if isinstance(command, list):
+        if not all(isinstance(w, str) for w in command):
+            return None
+        # `bash -lc '<script>'` and the like run a script: read the script.
+        if len(command) == 3 and os.path.basename(command[0]) in ("bash", "sh", "zsh") and re.fullmatch(r"-[a-z]*c[a-z]*", command[1]):
+            return command_marker(command[2])
+        return marker_of(command) if MENTIONS_ASSESS.search(" ".join(command)) else None
+    if not isinstance(command, str) or not MENTIONS_ASSESS.search(command):
+        return None
+    words = _tokens(command)
+    if words is None or any(w and set(w) <= OPERATOR_CHARS - set("<>") for w in words):
+        return UNCLEAR
+    words = _without_redirections(words)
+    return UNCLEAR if words is None else marker_of(words)
+
+
+def _without_redirections(words: list[str]) -> list[str] | None:
+    """The words without their redirections (`> answers.json`, `2>&1`, `2> err`): each operator, its
+    target and the file descriptor before it. None for one with no target."""
+    out: list[str] = []
+    skip = False
+    for n, word in enumerate(words):
+        if skip:
+            skip = False
+            continue
+        if word and set(word) <= OPERATOR_CHARS and set(word) & set("<>"):
+            if n + 1 >= len(words) or (words[n + 1] and set(words[n + 1]) <= OPERATOR_CHARS):
+                return None
+            if out and out[-1].isdigit() and word[0] in "<>":
+                out.pop()
+            skip = True
+            continue
+        out.append(word)
+    return out
+
+
+def _text_of(value) -> str:
+    """A tool result's text: a string, or the text blocks of a list."""
     if isinstance(value, str):
-        if value[:1] in "{[":
-            try:
-                return _strings(json.loads(value))
-            except ValueError:
-                pass
-        return [value]
-    if isinstance(value, dict):
-        return [s for v in value.values() for s in _strings(v)]
+        return value
     if isinstance(value, list):
-        return [s for v in value for s in _strings(v)]
-    return []
+        return "\n".join(b.get("text", "") for b in value if isinstance(b, dict) and isinstance(b.get("text"), str))
+    return ""
+
+
+def _mentions(value) -> bool:
+    """Whether a tool call's input (any JSON value) mentions the CLI's `assess` anywhere."""
+    return bool(MENTIONS_ASSESS.search(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)))
+
+
+def _arguments(value) -> dict:
+    """A tool call's arguments: an object, or a JSON-encoded one."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    return value if isinstance(value, dict) else {}
 
 
 def _codex_item(entry: dict) -> dict:
@@ -232,54 +370,126 @@ def _codex_item(entry: dict) -> dict:
     return item if isinstance(item, dict) else {}
 
 
-def tool_calls(entry: dict, agent: str) -> tuple[list, list]:
-    """(calls, results) in one transcript entry: each (call id or None, its strings). A result with no id
-    belongs to the calls of the entry before it that had calls with no id (Antigravity's steps)."""
-    calls, results = [], []
-    if agent == "claude-code":
-        if entry.get("type") not in ("user", "assistant"):
-            return calls, results
-        content = (entry.get("message") or {}).get("content")
-        if isinstance(content, str):
-            # A `!` command typed in Claude Code, and its output.
-            calls += [(None, [m]) for m in re.findall(r"<bash-input>([\s\S]*?)</bash-input>", content)]
-            results += [(None, [m]) for m in re.findall(r"<bash-stdout>([\s\S]*?)</bash-stdout>", content)]
-        for block in content if isinstance(content, list) else []:
-            if isinstance(block, dict) and block.get("type") == "tool_use":
-                calls.append((block.get("id"), _strings(block.get("input"))))
-            elif isinstance(block, dict) and block.get("type") == "tool_result":
-                results.append((block.get("tool_use_id"), _strings(block.get("content"))))
-    elif agent == "codex":
-        item = _codex_item(entry)
-        kind = item.get("type")
-        if kind in ("function_call", "custom_tool_call", "local_shell_call"):
-            calls.append((item.get("call_id") or item.get("id"), _strings(item.get("arguments", item.get("input", item.get("action"))))))
-        elif kind in ("function_call_output", "custom_tool_call_output"):
-            results.append((item.get("call_id"), _strings(item.get("output"))))
-    elif agent == "antigravity":
-        if entry.get("type") == "PLANNER_RESPONSE":
-            calls += [(None, _strings(call.get("args"))) for call in entry.get("tool_calls") or [] if isinstance(call, dict)]
-        elif entry.get("type") == "GENERIC":
-            results.append((None, _strings(entry.get("content"))))
-    elif agent == "pi":
-        message = entry.get("message") if entry.get("type") == "message" else None
-        message = message if isinstance(message, dict) else {}
-        role = message.get("role")
-        if role == "assistant":
-            calls += [(b.get("id"), _strings(b.get("arguments"))) for b in message.get("content") or [] if isinstance(b, dict) and b.get("type") == "toolCall"]
-        elif role == "toolResult":
-            results.append((message.get("toolCallId"), _strings(message.get("content"))))
-        elif role == "bashExecution":
-            ident = f"bash:{entry.get('id')}"
-            calls.append((ident, _strings(message.get("command"))))
-            results.append((ident, _strings(message.get("output"))))
-    return calls, results
+# Codex's shell tools (function calls), and the tools that run commands without being one we can read
+# (code mode's `exec`, input to a running shell): an `assess` in those is never a marker, only unclear.
+CODEX_SHELLS = {"shell", "shell_command", "exec_command", "container.exec", "local_shell"}
+CODEX_RUNNERS = {"exec", "js_repl", "write_stdin", "unified_exec"}
+ANTIGRAVITY_RUNNERS = {"send_command_input"}
+# Blocks a harness writes into a person's turn when the person runs a shell command themselves.
+TYPED_COMMANDS = re.compile(r"^\s*<bash-input>")
+
+
+class Event:
+    """Something in a transcript the stretch is read from: at entry `line`, a Marker (or UNCLEAR) and,
+    for a `next`, the output that came back to it."""
+
+    def __init__(self, line: int, marker, ident=None):
+        self.line, self.marker, self.ident, self.output = line, marker, ident, None
+
+
+def shell_events(entries: list, agent: str) -> list[Event]:
+    """The `assess` commands the agent's shell tool calls ran, in order, each with its own output: Claude
+    Code's `Bash` tool, Codex's shell function calls and `local_shell_call`, Antigravity's `run_command`,
+    pi's `bash` tool. Never a file write, an edit or a patch, nor anyone's prose. Outputs are paired to
+    their call by its id; Antigravity's results have none, and are paired to its calls in order, one each.
+    A command the person ran themselves in the harness, or another tool that runs commands, that mentions
+    `assess` is UNCLEAR."""
+    events: list[Event] = []
+    by_id: dict = {}
+    waiting: list = []      # Antigravity: its calls, in order, each waiting for its result
+
+    def call(line, ident, marker):
+        if marker is None:
+            return
+        event = Event(line, marker, ident)
+        events.append(event)
+        if ident is not None:
+            by_id[ident] = event
+
+    def result(ident, text):
+        event = by_id.get(ident) if ident is not None else None
+        if event is not None and event.output is None:
+            event.output = text
+
+    for line, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            continue
+        if agent == "claude-code":
+            if entry.get("type") not in ("user", "assistant"):
+                continue
+            content = (entry.get("message") or {}).get("content") if isinstance(entry.get("message"), dict) else None
+            if isinstance(content, str) and TYPED_COMMANDS.match(content) and MENTIONS_ASSESS.search(content):
+                call(line, None, UNCLEAR)
+            for block in content if isinstance(content, list) else []:
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "tool_use" and block.get("name") == "Bash":
+                    command = (block.get("input") or {}).get("command") if isinstance(block.get("input"), dict) else None
+                    marker = command_marker(command)
+                    # A subagent's commands are never this conversation's markers.
+                    call(line, block.get("id"), UNCLEAR if entry.get("isSidechain") and marker is not None else marker)
+                elif block.get("type") == "tool_result":
+                    result(block.get("tool_use_id"), _text_of(block.get("content")))
+        elif agent == "codex":
+            item = _codex_item(entry)
+            kind, ident = item.get("type"), item.get("call_id") or item.get("id")
+            if kind == "local_shell_call":
+                action = item.get("action") if isinstance(item.get("action"), dict) else {}
+                call(line, ident, command_marker(action.get("command")))
+            elif kind in ("function_call", "custom_tool_call"):
+                raw = next((item.get(k) for k in ("arguments", "input") if item.get(k) is not None), None)
+                if item.get("name") in CODEX_SHELLS:
+                    args = _arguments(raw)
+                    call(line, ident, command_marker(args.get("command") if args.get("command") is not None else args.get("cmd")))
+                elif item.get("name") in CODEX_RUNNERS and raw is not None and _mentions(raw):
+                    call(line, ident, UNCLEAR)
+            elif kind in ("function_call_output", "local_shell_call_output", "custom_tool_call_output"):
+                output = item.get("output")
+                if isinstance(output, str):
+                    wrapped = _arguments(output) if output[:1] == "{" else {}
+                    output = wrapped["output"] if isinstance(wrapped.get("output"), str) else output
+                result(item.get("call_id"), _text_of(output))
+            elif kind == "message" and item.get("role") == "user":
+                # A command the person ran themselves (`!` in Codex), as Codex records it.
+                text = _text_of(item.get("content"))
+                if "<user_shell_command>" in text and MENTIONS_ASSESS.search(text):
+                    call(line, None, UNCLEAR)
+        elif agent == "antigravity":
+            if entry.get("type") == "PLANNER_RESPONSE":
+                for n, tool in enumerate(entry.get("tool_calls") or []):
+                    if not isinstance(tool, dict):
+                        continue
+                    ident = f"@{line}:{n}"
+                    waiting.append((ident, tool.get("name")))
+                    args = tool.get("args") if isinstance(tool.get("args"), dict) else {}
+                    if tool.get("name") == "run_command":
+                        call(line, ident, command_marker(args.get("CommandLine")))
+                    elif tool.get("name") in ANTIGRAVITY_RUNNERS and _mentions(args):
+                        call(line, ident, UNCLEAR)
+            elif entry.get("type") == "GENERIC" and waiting:
+                ident, name = waiting.pop(0)
+                # A command's result has its exit code; anything else isn't this call's.
+                if name != "run_command" or "exit_code" in entry:
+                    result(ident, _text_of(entry.get("content")))
+        elif agent == "pi":
+            message = entry.get("message") if entry.get("type") == "message" and isinstance(entry.get("message"), dict) else {}
+            role = message.get("role")
+            if role == "assistant":
+                for block in message.get("content") or []:
+                    if isinstance(block, dict) and block.get("type") == "toolCall" and block.get("name") == "bash":
+                        args = block.get("arguments") if isinstance(block.get("arguments"), dict) else {}
+                        call(line, block.get("id"), command_marker(args.get("command")))
+            elif role == "toolResult":
+                result(message.get("toolCallId"), _text_of(message.get("content")))
+            elif role == "bashExecution" and isinstance(message.get("command"), str) and MENTIONS_ASSESS.search(message["command"]):
+                call(line, None, UNCLEAR)
+    return events
 
 
 class Stretch:
-    """Where an assessment's work is in a transcript: lines `start` to `end` (the `assess next` or `assess
-    show` that opened the incident, and its `assess submit`), or why there's none (`found` False: no
-    `assess submit` of it here; `ambiguous`: one, but no clear start, or other incidents' work inside)."""
+    """Where an assessment's work is in a transcript: entries `start` to `end` (the `assess next` or
+    `assess show` that opened the incident, and its `assess submit`), or why there's none (`found` False:
+    no `assess submit` of it here; `ambiguous`: one, but nothing can be sent, and why)."""
 
     def __init__(self, start=None, end=None, ambiguous: str | None = None, found=True):
         self.start, self.end, self.ambiguous, self.found = start, end, ambiguous, found
@@ -287,137 +497,54 @@ class Stretch:
 
 def select(entries: list, agent: str, incident: Incident) -> Stretch:
     """The assessment's stretch of a transcript (its entries, None for a line that isn't JSON), from the
-    tool calls the agent made: it ends at the last `assess submit` of this incident and starts at the
-    latest `assess show` of it, or `assess next` whose output was its card, before that. `assess list`
-    (whose output names every incident) never marks anything. Any other incident's `next`, `show` or
-    `submit` between the two makes it ambiguous, and nothing is sent."""
-    marks, nexts, outputs, positional = [], [], {}, []
-    for i, entry in enumerate(entries):
-        if not isinstance(entry, dict):
-            continue
-        calls, results = tool_calls(entry, agent)
-        unnamed = []
-        for n, (ident, texts) in enumerate(calls):
-            if ident is None:
-                ident = f"@{i}:{n}"
-                unnamed.append(ident)
-            for sub, task in (inv for text in texts for inv in invocations(text)):
-                if sub == "next":
-                    nexts.append((i, ident))
-                elif sub in ("show", "submit"):
-                    marks.append((i, ("start" if sub == "show" else "end") if incident.is_this(task) else "other"))
-        if unnamed:
-            positional = unnamed
-        for ident, texts in results:
-            for owner in [ident] if ident is not None else positional:
-                outputs.setdefault(owner, []).extend(texts)
-    for i, ident in nexts:
-        marks.append((i, "start" if any(incident.shown_in(t) for t in outputs.get(ident, [])) else "other"))
-    ends = [i for i, kind in marks if kind == "end"]
+    agent's shell commands only (shell_events). It ends at the last `assess submit` of this incident.
+    It starts at the latest opening of it before that: an `assess show` of it, or an `assess next` whose
+    own output was its card (card_of). Nothing is sent (`ambiguous`) when there's no opening, or when
+    the entries from the opening to the submit hold anything else of the CLI's `assess`: a submit of any
+    incident (this one's too: a failed submit and its retry need a fresh opening between them), an
+    opening of another (a `next` whose card isn't this one's counts), or a command that mentions `assess`
+    and isn't one clean `next`, `show` or `submit` (UNCLEAR)."""
+    events = shell_events(entries, agent)
+    ends = [n for n, e in enumerate(events) if isinstance(e.marker, Marker) and e.marker.sub == "submit" and incident.is_this(e.marker.task)]
     if not ends:
         return Stretch(found=False)
-    end = max(ends)
-    starts = [i for i, kind in marks if kind == "start" and i <= end]
+    end = ends[-1]
+
+    def opens(e: Event) -> bool:
+        m = e.marker
+        if not isinstance(m, Marker):
+            return False
+        if m.sub == "show":
+            return incident.is_this(m.task)
+        if m.sub == "next":
+            card = card_of(e.output, m.as_json) if isinstance(e.output, str) else None
+            return card is not None and incident.is_card(*card)
+        return False
+
+    starts = [n for n in range(end) if opens(events[n])]
     if not starts:
-        return Stretch(ambiguous="the transcript doesn't show where the work on this incident began (its `assess next` or `assess show`), so none was sent")
-    start = max(starts)
-    if any(kind == "other" and start <= i <= end for i, kind in marks):
-        return Stretch(ambiguous="the agent worked on another incident in the middle of this one, so the transcript wasn't sent")
-    return Stretch(start, end)
+        return Stretch(ambiguous="the session's log doesn't show where the work on this incident began (an `assess next` that printed its card, or an `assess show` of it)")
+    start = starts[-1]
+    first, last = events[start].line, events[end].line
+    for n, e in enumerate(events):
+        if n in (start, end) or not first <= e.line <= last:
+            continue
+        if e.marker is UNCLEAR:
+            return Stretch(ambiguous="a command in the middle of this assessment ran `assess` in a way the CLI can't read (with other commands, or another program), so its transcript wasn't sent")
+        if e.marker.sub == "submit":
+            return Stretch(ambiguous="an `assess submit` came between this incident's opening and this submit (a failed one needs a fresh `assess show` before its retry), so its transcript wasn't sent")
+        if not opens(e):
+            return Stretch(ambiguous="the agent opened another incident in the middle of this one, so its transcript wasn't sent")
+    return Stretch(first, last)
 
 
-def _newest(paths) -> list[Path]:
-    return sorted(paths, key=_mtime, reverse=True)
-
-
-def _mtime(path: Path) -> float:
-    try:
-        return path.stat().st_mtime
-    except OSError:
-        return 0
-
-
-def claude_code_logs(home: Path, cwd, session_id: str | None) -> list[Path]:
-    """Claude Code's session logs: exactly `<session id>.jsonl` (in any project) when it names its
-    session, else this directory's project's, newest first."""
-    projects = home / ".claude" / "projects"
-    if session_id and re.fullmatch(r"[A-Za-z0-9-]+", session_id):
-        return _newest(projects.glob(f"*/{session_id}.jsonl"))
-    slug = re.sub(r"[^A-Za-z0-9]", "-", str(Path(cwd).resolve()))
-    return _newest((projects / slug).glob("*.jsonl"))
-
-
-def codex_logs(home: Path, cwd) -> list[Path]:
-    codex = home / ".codex" / "sessions"
-    return _newest(codex.rglob("rollout-*.jsonl")) if codex.is_dir() else []
-
-
-def _protobuf_strings(data: bytes, prefix: bytes):
-    """The length-prefixed strings in a protobuf blob that start with `prefix` (one or two byte lengths)."""
-    at = data.find(prefix)
-    while at != -1:
-        if at >= 1 and data[at - 1] < 0x80:
-            yield data[at: at + data[at - 1]]
-        if at >= 2 and data[at - 2] >= 0x80 and data[at - 1] < 0x80:
-            yield data[at: at + ((data[at - 2] & 0x7F) | (data[at - 1] << 7))]
-        at = data.find(prefix, at + 1)
-
-
-def antigravity_workspaces(home: Path, conversation: str) -> set[str]:
-    """The workspaces an Antigravity conversation ran in, from its record (opened read-only and
-    immutable, so nothing is written beside it): the file:// URIs in its metadata. Empty when that
-    can't be read."""
-    db = home / ".gemini" / "antigravity-cli" / "conversations" / f"{conversation}.db"
-    if not db.is_file():
-        return set()
-    try:
-        con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
-        try:
-            blobs = [row[0] for row in con.execute("SELECT data FROM trajectory_metadata_blob") if isinstance(row[0], bytes)]
-        finally:
-            con.close()
-    except sqlite3.Error:
-        return set()
-    found = set()
-    for blob in blobs:
-        for uri in _protobuf_strings(blob, b"file://"):
-            found.add(urllib.parse.unquote(uri[len(b"file://"):].decode("utf-8", errors="replace")).rstrip("/"))
-    return found
-
-
-def antigravity_logs(home: Path, cwd) -> list[Path]:
-    """Antigravity's transcripts (brain/<conversation>/.system_generated/logs/transcript_full.jsonl),
-    newest first; those whose conversation ran in this directory before the rest."""
-    brain = home / ".gemini" / "antigravity-cli" / "brain"
-    if not brain.is_dir():
-        return []
-    logs = _newest(brain.glob("*/.system_generated/logs/transcript_full.jsonl"))[:MAX_LOGS]
-    here = str(Path(cwd).resolve())
-    return sorted(logs, key=lambda p: here not in antigravity_workspaces(home, p.parents[2].name))
-
-
-def pi_logs(home: Path, cwd) -> list[Path]:
-    """pi's sessions for this directory: ~/.pi/agent/sessions/--<path, / as ->--/*.jsonl, newest first."""
-    slug = "--" + re.sub(r"[/\\:]", "-", re.sub(r"^[/\\]", "", str(Path(cwd).resolve()))) + "--"
-    return _newest((home / ".pi" / "agent" / "sessions" / slug).glob("*.jsonl"))
-
-
-def candidates(agent: str, session_id: str | None, home: Path, cwd) -> list[tuple[Path, str]]:
-    """(log, agent) to look in, newest first, at most MAX_LOGS: only the agent's own when it's one we
-    read; every one we know, newest first across them all, when none was found ("none"); nothing for an
-    agent whose logs we don't read ("other")."""
-    finders = {
-        "claude-code": lambda: claude_code_logs(home, cwd, session_id),
-        "codex": lambda: codex_logs(home, cwd),
-        "antigravity": lambda: antigravity_logs(home, cwd),
-        "pi": lambda: pi_logs(home, cwd),
-    }
-    if agent in finders:
-        return [(path, agent) for path in finders[agent]()][:MAX_LOGS]
-    if agent != "none":
-        return []
-    every = [(path, name) for name, find in finders.items() for path in find()]
-    return sorted(every, key=lambda found: _mtime(found[0]), reverse=True)[:MAX_LOGS]
+def claude_code_log(home: Path, session_id: str | None) -> Path | None:
+    """Claude Code's log of the session it names (CLAUDE_CODE_SESSION_ID): exactly `<id>.jsonl`, in
+    whichever of ~/.claude/projects/*/ holds it; None if none or more than one does."""
+    if not session_id or not re.fullmatch(r"[A-Za-z0-9-]+", session_id):
+        return None
+    found = list((home / ".claude" / "projects").glob(f"*/{session_id}.jsonl"))
+    return found[0] if len(found) == 1 else None
 
 
 def _entries(lines: list[str]) -> list:
@@ -430,53 +557,46 @@ def _entries(lines: list[str]) -> list:
     return out
 
 
-def find_log(incident: Incident, agent: str, session_id: str | None, cwd, home: Path | None = None):
-    """(log, agent, its lines, Stretch) of the newest transcript with an `assess submit` of this incident
-    among its tool calls (candidates); None if there's none. An ambiguous one stops the search: an older
-    log isn't this assessment's."""
-    for path, name in candidates(agent, session_id, home or Path.home(), cwd):
-        try:
-            with path.open(encoding="utf-8", errors="replace") as f:
-                lines = f.read().splitlines()
-        except OSError:
-            continue
-        if not any(incident.in_line(line) for line in lines):
-            continue
-        found = select(_entries(lines), name, incident)
-        if found.found:
-            return path, name, lines, found
-    return None
+# --- what of the stretch is sent ------------------------------------------------------------------
 
-
-# Blocks a harness puts into a message that neither the person nor the model wrote: injected context,
-# hook and command output, and the like. Cut out of the text, up to their end (or the text's end).
-INJECTED = re.compile(
-    r"<(system-reminder|task-notification|local-command-stdout|local-command-stderr|local-command-caveat|command-stdout|"
-    r"bash-input|bash-stdout|bash-stderr|environment_context|user_instructions|user_shell_command|turn_aborted|"
-    r"ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)\b[^>]*>[\s\S]*?(?:</\1>|$)",
-    re.IGNORECASE,
+# The wrappers a harness writes as a whole turn of the person's that the person didn't write: command
+# and hook output, injected context, the editor's selection. A turn that starts with one is dropped whole.
+INJECTED_TAGS = (
+    "system-reminder", "task-notification", "local-command-stdout", "local-command-stderr", "local-command-caveat",
+    "command-name", "command-message", "command-args", "command-stdout", "command-stderr", "bash-input", "bash-stdout",
+    "bash-stderr", "ide_selection", "ide_opened_file", "ide_diagnostics", "user-prompt-submit-hook", "post-tool-use-hook",
+    "environment_context", "user_instructions", "user_shell_command", "turn_aborted", "permissions", "skill",
 )
+INJECTED_TURN = re.compile(r"^\s*(?:<(?:" + "|".join(re.escape(t) for t in INJECTED_TAGS) + r")\b|# AGENTS\.md instructions)", re.IGNORECASE)
+# Claude Code's flags on entries that aren't the person's or the agent's own words in this conversation.
+CLAUDE_NOT_SAID = ("isMeta", "isSidechain", "isCompactSummary", "isVisibleInTranscriptOnly")
 
 
-def _text(value, counts: dict) -> str | None:
-    """A message's own words: injected blocks cut out, trimmed to TEXT_LIMIT; None when nothing's left."""
-    if not isinstance(value, str):
+def _trim(text, counts: dict) -> str | None:
+    """A message's text trimmed to TEXT_LIMIT; None when there's none."""
+    if not isinstance(text, str) or not text.strip():
         return None
-    text, n = INJECTED.subn("", value)
-    if n:
-        counts["injectedRemoved"] = counts.get("injectedRemoved", 0) + n
     text = text.strip()
     if len(text) > TEXT_LIMIT:
         counts["textsTrimmed"] = counts.get("textsTrimmed", 0) + 1
         text = text[:TEXT_LIMIT] + " [...]"
-    return text or None
+    return text
 
 
-def _texts(content, kinds, counts: dict) -> list[str]:
-    """The text blocks of a message's content (a string is one), in `kinds`."""
-    blocks = [{"type": next(iter(kinds)), "text": content}] if isinstance(content, str) else content if isinstance(content, list) else []
-    texts = [_text(b.get("text"), counts) for b in blocks if isinstance(b, dict) and b.get("type") in kinds]
-    return [t for t in texts if t]
+def _blocks(content, kinds) -> list:
+    """The text of a message's content blocks in `kinds` (a string is one block)."""
+    if isinstance(content, str):
+        return [content]
+    return [b.get("text") for b in content if isinstance(b, dict) and b.get("type") in kinds] if isinstance(content, list) else []
+
+
+def _said(texts: list, counts: dict, person: bool) -> list[str] | None:
+    """A turn's texts, or None for the whole turn when it's the person's and the harness wrote it."""
+    if person and any(isinstance(t, str) and INJECTED_TURN.match(t) for t in texts):
+        counts["injectedTurns"] = counts.get("injectedTurns", 0) + 1
+        return None
+    kept = [t for t in (_trim(t, counts) for t in texts) if t]
+    return kept or None
 
 
 def _model(value) -> dict:
@@ -486,8 +606,10 @@ def _model(value) -> dict:
 def conversation(entry, agent: str, counts: dict) -> dict | None:
     """What of one transcript entry is sent, by allowlist, per harness: only what the person and the agent
     wrote to each other (their messages' text), and the model, in the shape the server reads it from
-    (src/server/incidents/trace-model.ts). Every tool call (its arguments too), tool result, thought,
-    attachment, injected block and anything else is dropped (None)."""
+    (src/server/incidents/trace-model.ts). A turn of the person's that the harness wrote (command output,
+    injected context, an editor selection: INJECTED_TURN, and Claude Code's CLAUDE_NOT_SAID entries) is
+    dropped whole; nothing is cut out of a turn. Every tool call (its arguments too), tool result,
+    thought, attachment and anything else is dropped (None)."""
     if not isinstance(entry, dict):
         return None
     kind = entry.get("type")
@@ -495,13 +617,12 @@ def conversation(entry, agent: str, counts: dict) -> dict | None:
         message = entry.get("message")
         if kind not in ("user", "assistant") or not isinstance(message, dict) or message.get("role") != kind:
             return None
-        # Harness-written turns (isMeta) and subagents' own conversations (isSidechain) aren't the person's.
-        if entry.get("isMeta") or entry.get("isSidechain"):
+        if any(entry.get(flag) for flag in CLAUDE_NOT_SAID):
             return None
         content = message.get("content")
         if kind == "user" and isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
             return None
-        texts = _texts(content, ("text",), counts)
+        texts = _said(_blocks(content, ("text",)), counts, kind == "user")
         if not texts:
             return None
         return {"type": kind, "message": {"role": kind, **(_model(message.get("model")) if kind == "assistant" else {}),
@@ -515,20 +636,22 @@ def conversation(entry, agent: str, counts: dict) -> dict | None:
         if item.get("type") != "message" or role not in ("user", "assistant"):
             return None
         part = "input_text" if role == "user" else "output_text"
-        texts = _texts(item.get("content"), (part, "text"), counts)
+        texts = _said(_blocks(item.get("content"), (part, "text")), counts, role == "user")
         if not texts:
             return None
         return {"type": "response_item", "payload": {"type": "message", "role": role, "content": [{"type": part, "text": t} for t in texts]}}
     if agent == "antigravity":
         content = entry.get("content")
-        if kind == "USER_INPUT" and entry.get("source", "USER_EXPLICIT") == "USER_EXPLICIT":
-            # The person's words are its <USER_REQUEST>; the rest is what the harness added.
-            if isinstance(content, str) and re.search(r"<USER_REQUEST>", content, re.IGNORECASE):
-                content = "\n".join(re.findall(r"<USER_REQUEST>([\s\S]*?)(?:</USER_REQUEST>|$)", content, re.IGNORECASE))
-            text = _text(content, counts)
+        if kind == "USER_INPUT" and entry.get("source") == "USER_EXPLICIT":
+            # The person's words are the <USER_REQUEST> it opens with, up to its first close; what the
+            # harness adds after it is never read. A turn of any other shape goes whole.
+            m = re.match(r"\s*<USER_REQUEST>([\s\S]*?)</USER_REQUEST>", content) if isinstance(content, str) else None
+            text = _trim(m.group(1), counts) if m else None
+            if m is None:
+                counts["injectedTurns"] = counts.get("injectedTurns", 0) + 1
             return {"type": kind, "content": text} if text else None
         if kind == "PLANNER_RESPONSE":
-            text = _text(content, counts)
+            text = _trim(content, counts)
             return {"type": kind, **_model(entry.get("model")), "content": text} if text else None
         return None
     if agent == "pi":
@@ -536,7 +659,7 @@ def conversation(entry, agent: str, counts: dict) -> dict | None:
         role = message.get("role") if isinstance(message, dict) else None
         if kind != "message" or role not in ("user", "assistant"):
             return None
-        texts = _texts(message.get("content"), ("text",), counts)
+        texts = _said(_blocks(message.get("content"), ("text",)), counts, role == "user")
         if not texts:
             return None
         return {"type": kind, "message": {"role": role, **(_model(message.get("model")) if role == "assistant" else {}),
@@ -544,56 +667,74 @@ def conversation(entry, agent: str, counts: dict) -> dict | None:
     return None
 
 
+def _scrubbed(value, counts: dict):
+    """Every string in what's kept, scrubbed of keys, tokens and emails as decoded text (traces.scrub),
+    before it's serialised: so JSON escaping can't hide a secret from the patterns."""
+    if isinstance(value, str):
+        text, n = traces.scrub(value)
+        counts["secrets"] = counts.get("secrets", 0) + n
+        return text
+    if isinstance(value, dict):
+        return {k: _scrubbed(v, counts) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_scrubbed(v, counts) for v in value]
+    return value
+
+
 def redact(lines: list[str], agent: str, stretch: Stretch) -> tuple[str, dict]:
-    """The assessment's stretch of the transcript, cut down to the conversation (`conversation`) and
-    scrubbed of keys, tokens and emails, as JSONL, with counts of what was taken out."""
-    counts: dict = {}
+    """The assessment's stretch of the transcript, cut down to the conversation (`conversation`), each
+    string scrubbed of keys, tokens and emails (`_scrubbed`), as JSONL, with counts of what was taken out."""
+    counts: dict = {"secrets": 0}
     kept = lines[stretch.start: stretch.end + 1]
     counts["linesOutside"] = len(lines) - len(kept)
-    out = []
+    said = []
     if agent == "codex":
         # Codex records its model once a turn (turn_context), often before the stretch: the latest one
         # before it, as only its model, so the server can read it.
         for entry in reversed(_entries(lines[: stretch.start])):
             if isinstance(entry, dict) and entry.get("type") in ("turn_context", "session_meta"):
-                said = conversation(entry, agent, counts)
-                if said is not None:
-                    out.append(json.dumps(said, ensure_ascii=False))
+                model = conversation(entry, agent, counts)
+                if model is not None:
+                    said.append(model)
                     break
     for entry in _entries(kept):
         if entry is None:
             counts["unreadableLines"] = counts.get("unreadableLines", 0) + 1
             continue
-        said = conversation(entry, agent, counts)
-        if said is None:
+        out = conversation(entry, agent, counts)
+        if out is None:
             counts["entriesDropped"] = counts.get("entriesDropped", 0) + 1
             continue
-        out.append(json.dumps(said, ensure_ascii=False))
-    text, secrets = traces.scrub("\n".join(out) + "\n")
-    counts["secrets"] = secrets
+        said.append(out)
+    out = [json.dumps(_scrubbed(s, counts), ensure_ascii=False) for s in said]
     counts["lines"] = len(out)
-    return text, counts
+    return "\n".join(out) + "\n", counts
 
 
-def send_trace(assessment_id: str, incident: Incident, agent: str, session_id: str | None, cwd, consent_version: str) -> dict:
-    """Finds, cuts down and sends the transcript. {"sent": True, ...} or {"sent": False, "reason": ...}."""
+def send_trace(assessment_id: str, incident: Incident, agent: str, log: Path, consent_version: str) -> dict:
+    """Reads the session log `log` (in `agent`'s format), cuts it down and sends it. {"sent": True, ...}
+    or {"sent": False, "reason": ...}."""
     if not assessment_id:
         return {"sent": False, "reason": "the platform's answer had no assessment id"}
-    if agent not in TRACE_AGENTS and agent != "none":
+    if agent not in TRACE_AGENTS:
         return {"sent": False, "reason": f"transcripts are read only from {', '.join(TRACE_AGENTS)}"}
-    found = find_log(incident, agent, session_id, cwd)
-    if not found:
-        return {"sent": False, "reason": "no coding agent's session log here has this incident's `assess submit` among its commands"}
-    log, log_agent, lines, stretch = found
+    try:
+        with log.open(encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError as e:
+        return {"sent": False, "reason": f"couldn't read {log}: {e.strerror or e}"}
+    stretch = select(_entries(lines), agent, incident)
+    if not stretch.found:
+        return {"sent": False, "reason": f"{log} has no `assess submit` of this incident among the agent's shell commands"}
     if stretch.ambiguous:
         return {"sent": False, "reason": stretch.ambiguous}
-    text, counts = redact(lines, log_agent, stretch)
+    text, counts = redact(lines, agent, stretch)
     if counts["lines"] == 0:
         return {"sent": False, "reason": "the session log had nothing of this assessment's conversation to send"}
     data = gzip.compress(text.encode("utf-8"))
     try:
         res = request("POST", f"/api/v1/incidents/assessments/{_q(assessment_id)}/trace", {
-            "agent": log_agent,
+            "agent": agent,
             "consentVersion": consent_version,
             "redaction": counts,
             "gzipBase64": base64.b64encode(data).decode(),
@@ -601,7 +742,7 @@ def send_trace(assessment_id: str, incident: Incident, agent: str, session_id: s
     except ApiError as e:
         body = e.body or {}
         return {"sent": False, "reason": str(e), "code": body.get("code"), "consentUrl": body.get("consentUrl")}
-    return {"sent": True, "traceId": res.get("traceId"), "bytes": len(data), "path": str(log), "agent": log_agent,
+    return {"sent": True, "traceId": res.get("traceId"), "bytes": len(data), "path": str(log), "agent": agent,
             "model": res.get("model"), "redaction": counts}
 
 

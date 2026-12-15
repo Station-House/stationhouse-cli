@@ -1646,10 +1646,12 @@ def _no_trace(why: str, url: str | None = None) -> dict:
 def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
     """The transcript for a counted assessment, only with the consent the human gave on the site. Never
     asks, never fails the submission: anything that goes wrong (Ctrl-C included) is one line on stderr.
-    `--agent none` (or other) says no agent whose transcript we read helped: nothing is looked for."""
+    Which log: `--transcript FILE` (read in the format of `agent`); else, only under Claude Code, the
+    session it names itself (CLAUDE_CODE_SESSION_ID); nothing is searched for. `--agent none` (or
+    other) says no agent whose transcript we read helped: nothing is looked for."""
     if args.no_trace:
         return {"sent": False, "reason": "--no-trace"}
-    if args.agent in ("none", "other"):
+    if args.agent in ("none", "other") and not args.transcript:
         return {"sent": False, "reason": f"--agent {args.agent}"}
     try:
         mine = (res.get("assessment") or {}).get("mine") or {}
@@ -1660,6 +1662,21 @@ def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
         consent = status.get("consent") or {}
         if not status.get("current") or not consent.get("version"):
             return _no_trace("your human hasn't agreed to share agent transcripts (only they can, on the site).", status.get("url"))
+        if agent not in assess.TRACE_AGENTS and args.transcript:
+            return _no_trace(f"--transcript needs --agent {'|'.join(assess.TRACE_AGENTS)}, the log's format.")
+        if agent not in assess.TRACE_AGENTS:
+            return _no_trace("no coding agent whose transcript the CLI reads was detected. To attach one, pass --transcript <its session log> "
+                             f"--agent {'|'.join(assess.TRACE_AGENTS)} with `assess submit`.")
+        if args.transcript:
+            log = Path(args.transcript).expanduser()
+        elif agent == "claude-code":
+            log = assess.claude_code_log(Path.home(), session_id)
+            if log is None:
+                return _no_trace("Claude Code's log of this session wasn't found (its session id names exactly one ~/.claude/projects/*/<id>.jsonl). "
+                                 "To attach one, pass --transcript <its session log> --agent claude-code with `assess submit`.")
+        else:
+            return _no_trace(f"only a Claude Code session's own log is found by itself. To attach {agent}'s, pass --transcript <its session log> "
+                             f"--agent {agent} with `assess submit`.")
         task_id = mine.get("taskId") or args.task_id
         number = args.task_id if args.task_id.lstrip("#").isdigit() else None
         if number is None:
@@ -1669,7 +1686,7 @@ def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
             except ApiError:
                 number = None
         incident = assess.Incident(task_id, number)
-        trace = assess.send_trace(assessment_id, incident, agent, session_id, Path(".").resolve(), consent["version"])
+        trace = assess.send_trace(assessment_id, incident, agent, log, consent["version"])
         if not trace["sent"]:
             out = _no_trace(f"{trace['reason'].rstrip('.')}.", trace.get("consentUrl") if trace.get("code") == "traceConsentRequired" else None)
             return {**trace, **out}
@@ -2265,6 +2282,9 @@ def build_parser():
     asb.add_argument("--agent-name", help="the agent's name, if it's another one (e.g. Cursor)")
     asb.add_argument("--model", help="the model it ran, e.g. claude-opus-5-5")
     asb.add_argument("--no-trace", action="store_true", help="don't send the agent's transcript with this one")
+    asb.add_argument("--transcript", metavar="FILE",
+                     help="the agent's session log to send the transcript from, in --agent's format (claude-code, codex, antigravity or pi); "
+                          "without it, only a Claude Code session's own log is found")
     add("consent", cmd_assess_consent, "whether your agent's transcripts go with your assessments, and the page where you agree (in your browser)",
         under=asub)
 
