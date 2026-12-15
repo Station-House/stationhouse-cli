@@ -248,13 +248,40 @@ class Marker:
 UNCLEAR = "unclear"
 
 
+def _comment(command: str) -> bool:
+    """Whether a shell could read a `#` in the command as a comment's start: one that isn't quoted or
+    escaped and begins a word (at the start, after a space or an operator). One inside a word
+    (`incident#1.json`) is the word's."""
+    quote, escaped, prev = None, False, " "
+    for ch in command:
+        if escaped:
+            escaped, prev = False, "x"
+        elif quote:
+            if ch == quote:
+                quote = None
+            elif ch == "\\" and quote == '"':
+                escaped = True
+            prev = "x"
+        elif ch == "\\":
+            escaped, prev = True, "x"
+        elif ch in "'\"":
+            quote, prev = ch, "x"
+        else:
+            if ch == "#" and (prev.isspace() or prev in OPERATOR_CHARS):
+                return True
+            prev = ch
+    return False
+
+
 def _tokens(command: str) -> list[str] | None:
     """The words of a shell command, operators and redirections as words of their own; None when the
-    command has a newline, `$(` or a backtick, or doesn't parse."""
-    if "\n" in command.strip() or "`" in command or "$(" in command:
+    command has a newline, `$(`, a backtick or a comment (_comment), or doesn't parse. A `#` is the word's
+    it's in: shlex reads no comments, which would hide the rest of the command."""
+    if "\n" in command.strip() or "`" in command or "$(" in command or _comment(command):
         return None
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.commenters = ""
     try:
         return list(lexer)
     except ValueError:

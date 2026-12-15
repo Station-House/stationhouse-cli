@@ -696,6 +696,21 @@ def test_a_failed_submit_and_its_retry_need_a_fresh_opening_between_them():
     assert "another incident" in _select(other).ambiguous
 
 
+def test_a_hash_is_never_read_as_a_comment_and_one_a_shell_could_is_unclear():
+    m = assess.command_marker
+    # A reviewer's case: bash reads `incident#1.json` as a file name, so the command runs the submit too.
+    hidden = "stationhouse assess list > incident#1.json && stationhouse assess submit 1 --file a.json"
+    assert m(hidden) is assess.UNCLEAR
+    # Inside a word, quoted or escaped, a `#` is text.
+    assert repr(m("stationhouse assess submit 1 --file incident#1.json")) == "Marker('submit', '1', False)"
+    assert repr(m('stationhouse assess show "#1"')) == "Marker('show', '#1', False)"
+    assert repr(m("stationhouse assess show \\#1")) == "Marker('show', '#1', False)"
+    # Where a shell could start a comment, nothing is read.
+    for command in ("stationhouse assess show #1", "stationhouse assess show 1 # the first", "stationhouse assess show 1;#x",
+                    "stationhouse assess submit 1 --file a.json #&& stationhouse assess submit 2 --file b.json"):
+        assert m(command) is assess.UNCLEAR, command
+
+
 def test_commands_the_person_or_a_subagent_ran_are_never_markers_and_make_it_ambiguous():
     typed = [_use("a", "stationhouse assess show 1"), _say("<bash-input>stationhouse assess submit 2 --file b.json</bash-input>"), _use("c", SUBMIT_CMD)]
     assert "can't read" in _select(typed).ambiguous
