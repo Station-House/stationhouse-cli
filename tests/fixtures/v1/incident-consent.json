@@ -1,0 +1,9 @@
+{
+  "consent": {
+    "version": "incident-trace-consent-v1",
+    "agreedAt": "2026-11-07T09:00:00.000Z"
+  },
+  "current": true,
+  "version": "incident-trace-consent-v1",
+  "url": "http://localhost/preferences#agent-transcripts"
+}

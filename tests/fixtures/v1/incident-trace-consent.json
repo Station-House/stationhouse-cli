@@ -1,0 +1,5 @@
+{
+  "error": "You haven't agreed to share your coding agent's transcripts, so this one wasn't stored. You can agree on the site, in your browser. The assessment itself stands.",
+  "code": "traceConsentRequired",
+  "consentUrl": "http://localhost/preferences#agent-transcripts"
+}

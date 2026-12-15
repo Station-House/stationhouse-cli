@@ -1,5 +1,6 @@
 {
   "traceId": "tr_00000000000040008000",
-  "bytes": 36,
-  "serverScrubbed": 0
+  "bytes": 80,
+  "serverScrubbed": 0,
+  "model": "claude-opus-5-5"
 }

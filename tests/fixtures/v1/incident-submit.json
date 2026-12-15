@@ -7,7 +7,11 @@
     "revealed": false,
     "mine": {
       "id": "00000000-0000-4000-8000-000000000009",
+      "taskId": "00000000-0000-4000-8000-000000000001",
+      "incidentId": "one",
       "githubLogin": "root-gh",
+      "githubId": "700",
+      "schemaVersion": 1,
       "answers": {
         "risk": "medium",
         "summary": "Root: summary xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
@@ -24,9 +28,10 @@
         "agent": "claude-code",
         "agentName": "Claude Code",
         "model": "claude-opus-5-5",
+        "traceModel": null,
         "commitmentVersion": 1,
         "commitmentSalt": "00000001a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
-        "commitment": "488a41881a9bc834c0f6f712a8e357d7e97495eea180766eb7089c10674a711d"
+        "commitment": "2ea18987bc1abf7a8818f2f714df2e42df81162329f7062ac12bcb65f8da3312"
       }
     },
     "blocked": "submitted",

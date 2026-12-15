@@ -1,9 +1,7 @@
 {
   "status": "posted-as-comment",
   "counted": false,
-  "commentIds": [
-    "00000000-0000-4000-8000-000000000011"
-  ],
+  "commentId": "00000000-0000-4000-8000-000000000011",
   "assessment": {
     "submitted": 3,
     "needed": 3,
@@ -13,7 +11,11 @@
     "assessments": [
       {
         "id": "00000000-0000-4000-8000-000000000005",
+        "taskId": "00000000-0000-4000-8000-000000000001",
+        "incidentId": "one",
         "githubLogin": "root-gh",
+        "githubId": "700",
+        "schemaVersion": 1,
         "answers": {
           "risk": "medium",
           "summary": "sub-root: summary xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
@@ -30,14 +32,19 @@
           "agent": "none",
           "agentName": null,
           "model": null,
+          "traceModel": null,
           "commitmentVersion": 1,
           "commitmentSalt": "00000001a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
-          "commitment": "31fd9d3dd0868a54c454278e8c29edaa951abac0a07442336730cd9e6fc469f6"
+          "commitment": "17aa65cfcdc61a7960627ef14ddf5c7c8f5db796fbc042f271be3a1bc03ffcfa"
         }
       },
       {
         "id": "00000000-0000-4000-8000-000000000007",
+        "taskId": "00000000-0000-4000-8000-000000000001",
+        "incidentId": "one",
         "githubLogin": "ada-gh",
+        "githubId": "701",
+        "schemaVersion": 1,
         "answers": {
           "risk": "medium",
           "summary": "sub-ada: summary xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
@@ -54,14 +61,19 @@
           "agent": "none",
           "agentName": null,
           "model": null,
+          "traceModel": null,
           "commitmentVersion": 1,
           "commitmentSalt": "00000002a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
-          "commitment": "75402222c86f3310b09914dc7f62b8a68408213e277465e372d313f3e166bec8"
+          "commitment": "837fdf68217b1e014fe54d3b2a35b6ab1ee7e35a65bdbc764efc1dc76e4f5174"
         }
       },
       {
         "id": "00000000-0000-4000-8000-000000000009",
+        "taskId": "00000000-0000-4000-8000-000000000001",
+        "incidentId": "one",
         "githubLogin": "bo-gh",
+        "githubId": "702",
+        "schemaVersion": 1,
         "answers": {
           "risk": "medium",
           "summary": "sub-bo: summary xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
@@ -78,9 +90,10 @@
           "agent": "none",
           "agentName": null,
           "model": null,
+          "traceModel": null,
           "commitmentVersion": 1,
           "commitmentSalt": "00000003a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
-          "commitment": "9e5bf3965c0a0f32aa904350a2ba6a9fafe745d8cba3dd48c1fff0814773177c"
+          "commitment": "a582faa3bba745545fcb829474ff989be63c216083c1272e3e74e6b897539ee2"
         }
       }
     ],
