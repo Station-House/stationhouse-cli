@@ -278,11 +278,14 @@ def test_hook_is_silent_signed_out(api, capsys):
 
 
 def test_hook_is_silent_after_its_timeout(dms, capsys, monkeypatch):
-    real = messages.request
-    monkeypatch.setattr(messages, "request", lambda *a, **k: (time.sleep(0.5), real(*a, **k))[1])
+    # The slow request never reaches the fake API: the hook's thread outlives this test, and a call it
+    # made late would land in a later test's calls.
+    release = threading.Event()
+    monkeypatch.setattr(messages, "request", lambda *a, **k: (release.wait(5), {"unread": 1})[1])
     started = time.monotonic()
     assert hook_out(capsys, timeout=0.1) == ""
     assert time.monotonic() - started < 0.4
+    release.set()
 
 
 def test_hook_uses_a_three_second_request_timeout(dms, monkeypatch):
