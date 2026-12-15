@@ -394,7 +394,7 @@ def test_piped_answers_that_cant_be_kept_anywhere_are_printed_only_when_asked(in
     assert "they weren't kept: no file could be written (" in err and "then the temp directory:" in err
     # Never promises the input still has them (a one-shot command's output is gone), never suggests resending.
     assert "They may be lost" in err and "Save whatever you still have to a local file now" in err
-    assert "still has them" not in err and "run this again" not in err
+    assert "still has them" not in err and "run this again" not in err and "Send yours again" not in err
     assert "sending them again posts them as a public comment" in err
     for answer in MINE["answers"].values():
         assert len(answer) < 20 or answer not in err
