@@ -58,9 +58,13 @@ SECRET_PATTERNS = [
     # takes out less than this simpler pattern did (a value KEY_VALUE misreads, e.g. after a quoted
     # Windows path ending in a backslash, or in escaped single quotes, is still caught). Same as
     # src/lib/design-traces.ts.
-    re.compile(r"\b[A-Za-z_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Za-z_]*\\*[\"']?\s*[:=]\s*\\*[\"']?[^\s\"'\\,}]{8,}", re.I),
+    # Only the value (group v) is redacted, never the name or the separator, so JSON stays JSON.
+    re.compile(r"\b[A-Za-z_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Za-z_]*\\*[\"']?\s*[:=]\s*\\*[\"']?(?P<v>[^\s\"'\\,}]{8,})", re.I),
     # NAME_KEY=value / "api_key": "value" pairs, whatever the value looks like (KEY_VALUE).
     re.compile(KEY_VALUE, re.I),
+    # Long hex strings (signatures, digests and keys printed as hex, e.g. a URL's sig=; also catches
+    # commitment hashes and salts quoted in the conversation, which is harmless).
+    re.compile(r"\b[0-9A-Fa-f]{32,}\b"),
     # Long random-looking strings (keys printed with no recognisable prefix, e.g. by a keychain lookup).
     re.compile(r"\b(?=[A-Za-z0-9_+/=-]{32,}\b)(?=\S*[A-Z])(?=\S*[a-z])(?=\S*\d)[A-Za-z0-9_+/=-]{32,}\b"),
 ]
@@ -68,9 +72,15 @@ SECRET_PATTERNS = [
 
 def scrub(text: str) -> tuple[str, int]:
     """Every pattern is matched against the text as given, and the union of what they match is
-    redacted, overlapping or touching spans as one [REDACTED]. So no pattern's reading of a value can
-    hide another pattern's match (src/lib/design-traces.ts does the same). The count is the spans."""
-    spans = sorted((m.start(), m.end()) for pattern in SECRET_PATTERNS for m in pattern.finditer(text) if m.end() > m.start())
+    redacted (a pattern's group v alone when it has one), overlapping or touching spans as one
+    [REDACTED]. So no pattern's reading of a value can hide another pattern's match
+    (src/lib/design-traces.ts does the same). The count is the spans."""
+    spans = sorted(
+        m.span("v") if "v" in pattern.groupindex else m.span()
+        for pattern in SECRET_PATTERNS
+        for m in pattern.finditer(text)
+        if m.end() > m.start()
+    )
     merged: list[list[int]] = []
     for start, end in spans:
         if merged and start <= merged[-1][1]:
