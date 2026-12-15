@@ -62,6 +62,8 @@
       "submitted": 0,
       "needed": 3,
       "revealed": false,
+      "revealedAt": null,
+      "revealPending": false,
       "mine": null,
       "blocked": null,
       "assessments": [],

@@ -243,6 +243,41 @@ def test_a_refusal_is_the_platforms_message(incidents, capsys, answers_file):
     assert code == 1 and err.strip() == "error: You've already assessed this incident."
 
 
+def test_list_and_show_say_an_incident_is_held_for_the_log(incidents, capsys):
+    held = fixture("incident-list-held")
+    incidents.routes[("GET", BASE)] = (200, held)
+    code, out, _ = run(capsys, "assess", "list")
+    assert code == 0
+    assert f"#{held['incidents'][0]['number']}  {held['incidents'][0]['title']}  (3/3, revealing once the log confirms)" in out
+    card = fixture("incident-show-held")["incident"]
+    incidents.routes[("GET", f"{BASE}/{card['taskId']}")] = (200, {"incident": card})
+    code, out, _ = run(capsys, "assess", "show", card["taskId"])
+    assert code == 0
+    assert "3 of 3 in, revealing once the log confirms (usually within about an hour). Nobody reads any until then." in out
+    mine = card["assessment"]["mine"]
+    assert f"In the public log at leaf {mine['rplLeafIndex']}: https://rpl.stationhouse.ai/receipt/{mine['rplLeafIndex']}" in out
+
+
+def test_a_revealed_view_says_when(capsys):
+    view = fixture("incident-submit-late")["assessment"]
+    assess.render_view(view)
+    assert capsys.readouterr().out.startswith(f"All 3 assessments are in (revealed {view['revealedAt']}); the discussion is open on the site.")
+
+
+def test_a_submission_while_the_reveal_is_held_keeps_the_answers_and_says_to_send_them_again(incidents, capsys, answers_file):
+    body = fixture("incident-submit-reveal-pending")
+    incidents.routes[("POST", f"{BASE}/{TASK}/assessment")] = (409, body)
+    before = Path(answers_file).read_text()
+    code, out, err = run(capsys, "assess", "submit", TASK, "--file", answers_file)
+    assert code == 1 and out == ""
+    assert err.startswith(body["error"])
+    assert f"still in {answers_file}: run `stationhouse assess submit {TASK} --file {answers_file}` once it's revealed." in err
+    assert Path(answers_file).read_text() == before
+    assert [c["path"] for c in incidents.calls] == [f"{BASE}/{TASK}/assessment"], "no transcript, nothing else"
+    code, out, _ = run(capsys, "assess", "submit", TASK, "--file", answers_file, "--json")
+    assert code == 1 and json.loads(out) == {"status": "reveal-pending", "counted": False, "message": body["error"], "answersFile": answers_file}
+
+
 def test_signed_out_it_asks_to_sign_in(api, capsys):
     code, _, err = run(capsys, "assess", "list")
     assert code == 1 and "Sign in to see the incidents: stationhouse login" in err

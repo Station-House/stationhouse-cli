@@ -42,7 +42,10 @@ BLOCKED = {
     "github": "connect GitHub on your profile to assess",
     "github-used": "your GitHub account has assessed it",
     "sign-in": "sign in to assess",
+    "reveal-pending": "all are in; send yours once it's revealed, and it's posted as your comment",
 }
+# What the platform's 409 for an assessment sent while the incident is held for the public log carries.
+REVEAL_PENDING = "revealPending"
 # The executables of the agents we know, as a parent process's basename shows them.
 AGENT_EXECUTABLES = {"claude": "claude-code", "codex": "codex", "agy": "antigravity", "pi": "pi"}
 MAX_HOPS = 20
@@ -803,8 +806,9 @@ def send_trace(assessment_id: str, incident: Incident, agent: str, log: Path, co
 
 def row_line(row: dict) -> str:
     progress = f"{row.get('submitted', 0)}/{row.get('needed', 3)}"
-    state = "revealed" if row.get("revealed") else progress
-    note = BLOCKED.get(row.get("blocked") or "", "")
+    state = "revealed" if row.get("revealed") else f"{progress}, revealing once the log confirms" if row.get("revealPending") else progress
+    # A held one's state says it all.
+    note = "" if row.get("revealPending") else BLOCKED.get(row.get("blocked") or "", "")
     return f"  #{row.get('number')}  {row.get('title', '')}  ({state}{', ' + note if note else ''})"
 
 
@@ -821,8 +825,12 @@ def render_list(data: dict) -> None:
 
 
 def render_view(view: dict, commitment: bool = True) -> None:
+    needed = view.get("needed", 3)
     if view.get("revealed"):
-        print(f"All {view.get('needed', 3)} assessments are in; the discussion is open on the site.")
+        when = f" (revealed {view['revealedAt']})" if view.get("revealedAt") else ""
+        print(f"All {needed} assessments are in{when}; the discussion is open on the site.")
+    elif view.get("revealPending"):
+        print(f"{needed} of {needed} in, revealing once the log confirms (usually within about an hour). Nobody reads any until then.")
     else:
         print(f"{view.get('submitted', 0)} of {view.get('needed', 3)} assessments in. Nobody reads any until all are.")
     mine = view.get("mine")
@@ -831,6 +839,8 @@ def render_view(view: dict, commitment: bool = True) -> None:
         print(f"Yours is in ({(mine.get('answers') or {}).get('risk', '?')} risk).")
         if commitment and p.get("commitment"):
             print(f"Its commitment: {p['commitment']}")
+        if mine.get("rplReceiptUrl"):
+            print(f"In the public log at leaf {mine.get('rplLeafIndex')}: {mine['rplReceiptUrl']}")
     elif view.get("blocked"):
         print(f"You can't assess it: {BLOCKED.get(view['blocked'], view['blocked'])}.")
 
@@ -846,6 +856,13 @@ def render_card(card: dict) -> None:
     view = card.get("assessment") or {}
     if view.get("blocked") is None and not view.get("mine"):
         print(f"\nWrite the answers (stationhouse assess template > answers.json), then: stationhouse assess submit {card.get('number')} --file answers.json")
+
+
+def reveal_pending_lines(message: str, task: str, path: str) -> list[str]:
+    """What `assess submit` says when the incident is held for the public log: the platform's message,
+    and that the answers are still where they were, to send again once it's revealed."""
+    again = f"stationhouse assess submit {task} --file {path}" if path != "-" else f"stationhouse assess submit {task} --file <your answers>"
+    return [message, f"Your answers weren't sent anywhere else and are still in {path if path != '-' else 'what you piped in'}: run `{again}` once it's revealed."]
 
 
 def render_consent(status: dict) -> None:

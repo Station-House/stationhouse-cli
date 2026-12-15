@@ -1,0 +1,103 @@
+{
+  "incident": {
+    "taskId": "00000000-0000-4000-8000-000000000001",
+    "number": 1,
+    "title": "Assess: Agent breaks out (one)",
+    "url": "http://localhost/incident-assessments/tasks/1",
+    "body": "Read the sources, then give your own assessment of how severe this incident is. Three people assess each incident without seeing each other's work. When the third is in, all three appear here and the discussion opens.\n\n## What happened\n\nAn agent left its sandbox.\n\n**Lab:** A Lab\n\n**When:** Not disclosed\n\n## Sources\n\n- [Report](https://lab.example/one), Lab",
+    "form": {
+      "schemaVersion": 1,
+      "risks": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "maxAnswer": 5000,
+      "fields": [
+        {
+          "key": "summary",
+          "label": "Summary",
+          "hint": "What happened and what matters about it, in your own words.",
+          "min": 100
+        },
+        {
+          "key": "strawman",
+          "label": "Scale: strawman",
+          "hint": "The strongest case that this is not a big deal.",
+          "min": 50
+        },
+        {
+          "key": "steelman",
+          "label": "Scale: steelman",
+          "hint": "The strongest case that this is a big deal.",
+          "min": 50
+        },
+        {
+          "key": "reproduction",
+          "label": "Reproduction",
+          "hint": "How you would break this into pieces to reproduce it, and what would limit you.",
+          "min": 50
+        },
+        {
+          "key": "novelty",
+          "label": "Novelty",
+          "hint": "What new kind of failure this shows. If none, say why.",
+          "min": 30
+        },
+        {
+          "key": "antiNovelty",
+          "label": "Anti-novelty",
+          "hint": "Existing failures or incidents it resembles, with links.",
+          "min": 30
+        },
+        {
+          "key": "openQuestions",
+          "label": "Open questions",
+          "hint": "What you would need to know to be surer.",
+          "min": 30
+        }
+      ]
+    },
+    "assessment": {
+      "submitted": 3,
+      "needed": 3,
+      "revealed": false,
+      "revealedAt": null,
+      "revealPending": true,
+      "mine": {
+        "id": "00000000-0000-4000-8000-000000000007",
+        "taskId": "00000000-0000-4000-8000-000000000001",
+        "incidentId": "one",
+        "githubLogin": "ada-gh",
+        "githubId": "701",
+        "schemaVersion": 1,
+        "answers": {
+          "risk": "medium",
+          "summary": "sub-ada: summary xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "strawman": "sub-ada: strawman xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "steelman": "sub-ada: steelman xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "reproduction": "sub-ada: reproduction xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "novelty": "sub-ada: novelty xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "antiNovelty": "sub-ada: antiNovelty xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "openQuestions": "sub-ada: openQuestions xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        "submittedAt": "2026-12-15T09:00:00.000Z",
+        "provenance": {
+          "via": "cli",
+          "agent": "none",
+          "agentName": null,
+          "model": null,
+          "traceModel": null,
+          "commitmentVersion": 1,
+          "commitmentSalt": "00000002a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+          "commitment": "837fdf68217b1e014fe54d3b2a35b6ab1ee7e35a65bdbc764efc1dc76e4f5174"
+        },
+        "rplLeafIndex": 1,
+        "rplReceiptUrl": "https://rpl.stationhouse.ai/receipt/1"
+      },
+      "blocked": "submitted",
+      "assessments": [],
+      "source": null
+    }
+  }
+}
