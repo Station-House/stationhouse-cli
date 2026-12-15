@@ -184,9 +184,11 @@ other's work; all three appear together once the third is in. You help the contr
 **They are the author**: the assessment goes in under their name and GitHub account, and it's final.
 
 1. `stationhouse assess next --json` picks an incident for them (or `assess list --json`, then
-   `assess show <n> --json`). The card has the incident's summary and its primary sources (`body`) and
-   the form (`form.fields`: each answer's `label`, `hint` and `min` length; `risk` is low, medium or high).
-   `next` holds it for them a while, so others are given other incidents first.
+   `assess show <n> --json`). Always pass `--json` to `next` and `show`, and run each `assess` command
+   on its own (not with `&&`, `;` or `|`, not inside a script). The card has the incident's summary
+   and its primary sources (`body`) and the form (`form.fields`: each answer's `label`, `hint` and
+   `min` length; `risk` is low, medium or high). `next` holds it for them a while, so others are given
+   other incidents first.
 2. `stationhouse assess template > answers.json`, then fill in every answer over its `<…>` text.
 3. **Blinding etiquette.** Work only from the card and the primary sources it links. Do not open
    swarms.wiki or swarmincidents.com pages for that incident, don't search for its severity or rating,
@@ -195,7 +197,8 @@ other's work; all three appear together once the third is in. You help the contr
 4. Show the contributor the whole draft and let them change it. Submit only after they've read it and
    said yes: `stationhouse assess submit <n> --file answers.json --model <your model id>` (it detects
    Claude Code, Codex, Antigravity or pi itself; `--agent other --agent-name <name>` for another agent).
-   It prints the assessment's id and commitment first: tell the contributor both.
+   It prints the assessment's id and commitment first: tell the contributor both. If a submit fails
+   and you retry it, open the incident again first (`assess show <n> --json`).
 5. If all three were in already, it's posted on the incident as their comment instead, and isn't
    counted. Say so.
 
@@ -204,9 +207,12 @@ their browser (`stationhouse assess consent` prints whether they have, and the p
 that consent, and can't**: don't open that page for them, click it, or try to set it any other way. If
 `submit` says the transcript wasn't attached for want of consent, pass on the page it names and say
 it's optional; the assessment is in either way. What's sent is only the stretch from your `assess next`
-or `assess show` of that incident to its `assess submit` (run both yourself, in this session), and of
-it only what you and the contributor wrote to each other: no tool calls or their output. Finish one
-incident before opening another: work on two at once sends no transcript.
+or `assess show` of that incident to its `assess submit` (run both yourself, as shell commands, in this
+session), and of it only what you and the contributor wrote to each other: no tool calls or their
+output. Under Claude Code your session's log is found by itself; under Codex, Antigravity or pi, it's
+sent only if the contributor passes its path: `--transcript <session log> --agent <codex|antigravity|pi>`.
+Finish one incident before opening another, and don't run `assess` commands any other way in between:
+anything the CLI can't read for certain sends no transcript.
 
 ## Designing an experiment
 
