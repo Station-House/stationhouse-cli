@@ -195,6 +195,30 @@ the people those routes name (tasks' owners, offers, proposers, a task's `people
 | `POST /api/admin/projects/{p}/overview-migration` (not under `/api/v1`) | `{ apply }` | `{ report: { projectId, applied, plan: { summary, about, milestones, headerLinks } \| null, about, milestones, headerLinks, earlierOverview } }`; `about`, `milestones` and `earlierOverview` are `write`, `exists` or `empty` (`earlierOverview`: `write` hides it from members, `empty` means no About, so members keep it) | `admin migrate-overview <p> [--apply]` (STA-312; a dry run without `--apply`) |
 | `DELETE /api/admin/experiments/shares/{slug}` (not under `/api/v1`) | | `{ ok: true, slug }`: deletes the spacesheep page, removes the experiment card and cover, deletes stored R2 files, and removes the share record so `/e/{slug}` returns 404 | Admin takedown button on `/e/{slug}` (STA-593) |
 
+## Incident assessments (`stationhouse assess`)
+
+The incident-assessments project's incidents are assessed blind, three people each; nobody reads any
+assessment until all three are in. While the project is admin-only, every one of these is a 404
+`Unknown project.` for anyone else (401 signed out).
+
+| Method + path | Body | Response | Command |
+|---|---|---|---|
+| `GET /incidents` | | `{ incidents: [{ taskId, number, title, submitted, needed, revealed, mine, blocked }], form }` | `assess list`, `assess template` (the skeleton from `form.fields`) |
+| `POST /incidents/next` | | `{ incident: { taskId, number, title, url, body, form, assessment } \| null, holdMinutes }`; 403 before joining or without GitHub | `assess next` |
+| `GET /incidents/{task}` | | `{ incident: card }`; `{task}` is the number or the id | `assess show <task>` |
+| `POST /incidents/{task}/assessment` | `{ answers, agent?, agentName?, model? }` | 201 `{ status: "submitted", counted: true, assessment }` (its `mine.provenance` carries the commitment), or 200 `{ status: "posted-as-comment", counted: false, commentIds, assessment }` when all three were in already | `assess submit <task> --file F [--agent A] [--agent-name N] [--model M] [--no-trace]` |
+| `POST /incidents/assessments/{id}/trace` | `{ agent, consentVersion: "incident-trace-consent-v1:cli-tty", redaction, gzipBase64 }` | 201 `{ traceId, bytes, serverScrubbed }`; 409 once it has one; 503 `{ code: "traceStorageUnavailable" }` where transcripts aren't stored | after `assess submit`, with consent |
+
+`assess submit` refuses a file still holding the template's `<…>` text before sending anything. Its
+`--agent` defaults to the agent it runs under (Claude Code sets `CLAUDECODE=1`; Codex,
+`CODEX_SANDBOX`), else none. After a counted submission it sends the agent's transcript only if the
+human agreed, in a terminal, with `assess consent` (or when `submit` asked them at a terminal): kept
+as `incident_trace_consent_version` in `settings.json`. In an agent's shell, without that, nothing is
+sent and one line on stderr says how to agree. The transcript is the newest Claude Code or Codex log
+here that mentions the incident, from the `assess next`/`assess show` that started it to its last
+mention, cut down and scrubbed as `design attach-trace` does. A transcript that can't be stored never
+fails the command: the assessment is in.
+
 ## For your coding agent: building a page for `stationhouse share`
 
 Copy this block into a prompt for your coding agent when you want it to produce a page you can publish with `stationhouse share`:
