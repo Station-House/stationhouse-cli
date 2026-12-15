@@ -6,6 +6,7 @@ import getpass
 import http.client
 import io
 import json
+import os
 import re
 import shutil
 import ssl
@@ -1600,11 +1601,6 @@ def cmd_design_attach_trace(args):
 
 # --- incident assessments -----------------------------------------------------------------------
 
-NO_CONSENT = ("Transcript not sent: your human hasn't agreed to share agent transcripts. They can agree, in a terminal: "
-              "stationhouse assess consent")
-UUID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-
-
 def cmd_assess_list(args):
     _emit(args, assess.listing(), assess.render_list)
 
@@ -1636,58 +1632,56 @@ def cmd_assess_template(args):
 
 
 def cmd_assess_consent(args):
-    if args.withdraw:
-        assess.set_consent(False)
-        _emit(args, {"consent": None}, lambda _d: print("Withdrawn: no more transcripts go with your assessments."))
-        return 0
-    if not assess.typing_person():
-        # An agent's shell is never a terminal: only the human agrees, by typing it themselves.
-        raise ApiError("Agreeing to share transcripts needs your yes in a terminal. Run this in a terminal window yourself.")
-    print(assess.CONSENT_TEXT)
-    if input("\nShare the transcripts of agents that help with your assessments? [y/N] ").strip().lower() in ("y", "yes"):
-        assess.set_consent(True)
-        print("Thanks: from now on each assessment you submit here sends its transcript.")
-    else:
-        assess.set_consent(False)
-        print("Not shared. Your assessments go in without transcripts.")
-    return 0
+    # Read-only: the human gives or withdraws consent on the site, in their browser, never from here.
+    _emit(args, assess.consent_status(), assess.render_consent)
 
 
-def _assess_trace(args, res: dict) -> dict:
-    """The transcript for a counted assessment, only with the human's consent; never fails the submission."""
+def _no_trace(why: str, url: str | None = None) -> dict:
+    """The one line a transcript that wasn't attached gets, on stderr: the assessment is in regardless."""
+    line = f"Assessment submitted, transcript not attached: {why}"
+    print(line + (f" Your human can agree, in their browser: {url}" if url else ""), file=sys.stderr)
+    return {"sent": False, "reason": why, **({"consentUrl": url} if url else {})}
+
+
+def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
+    """The transcript for a counted assessment, only with the consent the human gave on the site. Never
+    asks, never fails the submission: anything that goes wrong (Ctrl-C included) is one line on stderr."""
     if args.no_trace:
         return {"sent": False, "reason": "--no-trace"}
-    agreed = assess.consent()
-    if agreed is None and assess.typing_person() and not args.json:
-        print("\n" + assess.CONSENT_TEXT)
-        yes = input("\nShare the transcripts of agents that help with your assessments? [y/N] ").strip().lower() in ("y", "yes")
-        assess.set_consent(yes)
-        agreed = assess.consent()
-    if agreed is None:
-        print(NO_CONSENT, file=sys.stderr)
-        return {"sent": False, "reason": "no-consent"}
-    mine = (res.get("assessment") or {}).get("mine") or {}
-    task = args.task_id
-    needles = [task] if re.match(UUID, task) else [f"assess submit {task}", f"assess show {task}"]
     try:
-        task_id = assess.show(task).get("taskId")
-    except ApiError:
-        task_id = None
-    if task_id and task_id not in needles:
-        needles.append(task_id)
-    trace = assess.send_trace(mine.get("id", ""), needles, Path(".").resolve(), agreed)
-    if not trace["sent"]:
-        print(f"The transcript wasn't stored: {trace['reason']}", file=sys.stderr)
-    return trace
+        mine = (res.get("assessment") or {}).get("mine") or {}
+        assessment_id = mine.get("id") or ""
+        if not assessment_id:
+            return _no_trace("the platform's answer had no assessment id.")
+        status = assess.consent_status()
+        consent = status.get("consent") or {}
+        if not status.get("current") or not consent.get("version"):
+            return _no_trace("your human hasn't agreed to share agent transcripts (only they can, on the site).", status.get("url"))
+        pattern = assess.mention_pattern(args.task_id, mine.get("taskId"))
+        trace = assess.send_trace(assessment_id, pattern, agent, session_id, Path(".").resolve(), consent["version"])
+        if not trace["sent"]:
+            out = _no_trace(f"{trace['reason'].rstrip('.')}.", trace.get("consentUrl") if trace.get("code") == "traceConsentRequired" else None)
+            return {**trace, **out}
+        return trace
+    except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001 - the assessment is in whatever happens here
+        why = "interrupted." if isinstance(e, KeyboardInterrupt) else f"{str(e).rstrip('.') or type(e).__name__}."
+        return _no_trace(why)
 
 
 def cmd_assess_submit(args):
     answers = assess.read_answers(args.file)
-    agent = args.agent or assess.detect_agent()
+    if args.agent:
+        agent, session_id = args.agent, None
+    else:
+        agent, session_id = assess.detect_agent(os.environ, assess.parent_process, os.getpid())
     res = assess.submit(args.task_id, answers, agent, args.agent_name, args.model)
     out = dict(res)
     if res.get("status") == "submitted":
-        out["trace"] = _assess_trace(args, res)
+        # Its id and commitment first, before anything that might go wrong with the transcript.
+        mine = (res.get("assessment") or {}).get("mine") or {}
+        line = f"Assessment {mine.get('id', '?')} submitted. Its commitment: {(mine.get('provenance') or {}).get('commitment', '?')}"
+        print(line, file=sys.stderr if args.json else sys.stdout, flush=True)
+        out["trace"] = _assess_trace(args, res, agent, session_id)
 
     def human(d):
         view = d.get("assessment") or {}
@@ -1695,11 +1689,11 @@ def cmd_assess_submit(args):
             print(f"All {view.get('needed', 3)} assessments were in already, so yours was posted on the incident as your comment. "
                   "It isn't counted.")
             return
-        print("Submitted. It's final.")
-        assess.render_view(view)
+        print("It's final.")
+        assess.render_view(view, commitment=False)
         trace = d.get("trace") or {}
         if trace.get("sent"):
-            print(f"Transcript sent ({trace.get('bytes', 0)} bytes gzipped, {trace.get('redaction', {}).get('secrets', 0)} keys/tokens/emails removed).")
+            print(f"Transcript attached ({trace.get('bytes', 0)} bytes gzipped, {trace.get('redaction', {}).get('secrets', 0)} keys/tokens/emails removed).")
     _emit(args, out, human)
 
 
@@ -2255,12 +2249,13 @@ def build_parser():
               under=asub)
     asb.add_argument("task_id", metavar="task", help="its number (12) or id")
     asb.add_argument("--file", required=True, help="the answers as JSON (from `assess template`), or - for stdin")
-    asb.add_argument("--agent", choices=assess.AGENTS, help="the coding agent that helped (default: the one this runs under, if any)")
+    asb.add_argument("--agent", choices=assess.AGENTS,
+                     help="the coding agent that helped (default: the one this runs under: Claude Code, Codex, Antigravity or pi, else none)")
     asb.add_argument("--agent-name", help="the agent's name, if it's another one (e.g. Cursor)")
     asb.add_argument("--model", help="the model it ran, e.g. claude-opus-5-5")
     asb.add_argument("--no-trace", action="store_true", help="don't send the agent's transcript with this one")
-    add("consent", cmd_assess_consent, "in a terminal: agree (or not) to send your agent's transcript with your assessments",
-        under=asub).add_argument("--withdraw", action="store_true", help="stop sending transcripts")
+    add("consent", cmd_assess_consent, "whether your agent's transcripts go with your assessments, and the page where you agree (in your browser)",
+        under=asub)
 
     act = project(add("activity", cmd_activity, "a project's updates and what happened: tasks completed, posts, milestones"))
     act.add_argument("project_id", nargs="?", metavar="project", help="the project (default: the one you work in)")
@@ -2430,6 +2425,7 @@ def _sign_in_to(args) -> str:
         # Incident assessments: the project is members' (admins', while it's admin-only) alone.
         cmd_assess_list: "see the incidents", cmd_assess_next: "pick an incident", cmd_assess_show: f"see incident {task}",
         cmd_assess_template: "get the assessment form", cmd_assess_submit: f"assess incident {task}",
+        cmd_assess_consent: "see whether your agent's transcripts go with your assessments",
     }.get(args.fn, "do that")
 
 

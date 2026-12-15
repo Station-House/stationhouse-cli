@@ -194,13 +194,16 @@ other's work; all three appear together once the third is in. You help the contr
    if a source you're reading turns out to rate it.
 4. Show the contributor the whole draft and let them change it. Submit only after they've read it and
    said yes: `stationhouse assess submit <n> --file answers.json --model <your model id>` (it detects
-   Claude Code or Codex itself; `--agent other --agent-name <name>` for another agent).
+   Claude Code, Codex, Antigravity or pi itself; `--agent other --agent-name <name>` for another agent).
+   It prints the assessment's id and commitment first: tell the contributor both.
 5. If all three were in already, it's posted on the incident as their comment instead, and isn't
    counted. Say so.
 
-Their agent's transcript is sent with it only if the contributor agreed in a terminal (`stationhouse
-assess consent`). **Never run `assess consent` yourself**, nor try to answer it for them; if it says
-the transcript wasn't sent for want of consent, tell them they can run it, and that it's optional.
+Their agent's transcript goes with the assessment only if **the contributor** agreed, on the site, in
+their browser (`stationhouse assess consent` prints whether they have, and the page). **You never give
+that consent, and can't**: don't open that page for them, click it, or try to set it any other way. If
+`submit` says the transcript wasn't attached for want of consent, pass on the page it names and say
+it's optional; the assessment is in either way.
 
 ## Designing an experiment
 

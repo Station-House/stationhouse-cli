@@ -6,27 +6,28 @@ agent can do the work from here; the contributor stays the author.
   POST /api/v1/incidents/next                              -> {incident | null, holdMinutes}
   GET  /api/v1/incidents/<task>                            -> {incident}
   POST /api/v1/incidents/<task>/assessment                 {answers, agent?, agentName?, model?}
+  GET  /api/v1/incidents/trace-consent                     -> {consent | null, current, version, url}
   POST /api/v1/incidents/assessments/<id>/trace            {agent, consentVersion, redaction, gzipBase64}
 
-The transcript of the agent that helped is sent with an assessment only once the human has agreed,
-in a terminal (`assess consent`), never on an agent's say-so: their answer is kept in settings.json.
+The transcript of the agent that helped is sent with an assessment only with the consent its human
+gave on the site, in their browser (the page `trace-consent` names). Nothing here gives or asks for
+it: an API token, the CLI's or an agent's, can't set it, and the server refuses a transcript without it.
 """
 import base64
 import gzip
 import json
 import os
 import re
+import sqlite3
+import subprocess
 import sys
 import urllib.parse
 from pathlib import Path
 
 from . import traces
 from .client import ApiError, request
-from .store import load_settings, save_settings
 
-CONSENT_VERSION = "incident-trace-consent-v1"
-CONSENT_KEY = "incident_trace_consent_version"
-AGENTS = ("claude-code", "codex", "other", "none")
+AGENTS = ("claude-code", "codex", "antigravity", "pi", "other", "none")
 BLOCKED = {
     "submitted": "you've assessed it",
     "closed": "not taking assessments",
@@ -35,14 +36,10 @@ BLOCKED = {
     "github-used": "your GitHub account has assessed it",
     "sign-in": "sign in to assess",
 }
-CONSENT_TEXT = """\
-When a coding agent helps you write an incident assessment, Station House can keep a copy of that
-agent's transcript beside it: how the assessment was worked out. Before it's sent, the CLI cuts it
-down to the conversation (no file contents, no tool output) and removes anything that looks like a
-key, token or email; the platform scrubs it again. Only Station House admins can read it.
-
-If you agree, every assessment you submit from this computer sends its transcript, unless you pass
---no-trace. You can withdraw any time: stationhouse assess consent --withdraw"""
+# The executables of the agents we know, as a parent process's basename shows them.
+AGENT_EXECUTABLES = {"claude": "claude-code", "codex": "codex", "agy": "antigravity", "pi": "pi"}
+MAX_HOPS = 20
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
 def _q(s: str) -> str:
@@ -71,26 +68,9 @@ def submit(task: str, answers: dict, agent: str | None, agent_name: str | None, 
     return request("POST", f"/api/v1/incidents/{_q(task)}/assessment", body) or {}
 
 
-# --- consent ------------------------------------------------------------------------------------
-
-def consent() -> str | None:
-    """The consent the human gave in a terminal (its version), or None."""
-    value = load_settings().get(CONSENT_KEY)
-    return value if isinstance(value, str) and value else None
-
-
-def set_consent(agreed: bool) -> None:
-    settings = load_settings()
-    if agreed:
-        settings[CONSENT_KEY] = CONSENT_VERSION
-    else:
-        settings.pop(CONSENT_KEY, None)
-    save_settings(settings)
-
-
-def typing_person() -> bool:
-    """Both ends are a terminal: a person is there to answer, not an agent's shell."""
-    return sys.stdin.isatty() and sys.stdout.isatty()
+def consent_status() -> dict:
+    """The human's consent as the server keeps it: {consent: {version, agreedAt} | null, current, version, url}."""
+    return request("GET", "/api/v1/incidents/trace-consent") or {}
 
 
 # --- the template -------------------------------------------------------------------------------
@@ -128,49 +108,177 @@ def read_answers(path: str) -> dict:
     return data
 
 
-# --- the agent and its transcript ----------------------------------------------------------------
+# --- which agent this runs under -----------------------------------------------------------------
 
-def detect_agent() -> str | None:
-    """The coding agent this runs under, from what it sets in its shell: Claude Code sets CLAUDECODE=1;
-    Codex runs its commands with CODEX_SANDBOX (or CODEX_SANDBOX_NETWORK_DISABLED) set."""
-    if os.environ.get("CLAUDECODE") == "1":
-        return "claude-code"
-    if os.environ.get("CODEX_SANDBOX") or os.environ.get("CODEX_SANDBOX_NETWORK_DISABLED"):
-        return "codex"
-    return None
+def parent_process(pid: int) -> tuple[int, str] | None:
+    """(parent pid, executable) of a process, from `ps` (macOS and Linux); None if there's no such one."""
+    try:
+        out = subprocess.run(["ps", "-o", "ppid=,comm=", "-p", str(pid)], capture_output=True, text=True, timeout=2).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    ppid, _, comm = out.partition(" ")
+    if not ppid.strip().isdigit():
+        return None
+    return int(ppid), comm.strip()
 
 
-def find_log(needles: list[str], cwd) -> tuple[Path, str] | None:
-    """(log file, agent) for the newest Claude Code or Codex session log that mentions any of `needles`
-    (the incident's task id, or the commands that named it): as traces.find_log does for a design session."""
-    candidates = [(p, "claude-code") for p in traces.claude_code_dir(cwd).glob("*.jsonl")]
-    codex = Path.home() / ".codex" / "sessions"
-    if codex.is_dir():
-        candidates += [(p, "codex") for p in codex.rglob("rollout-*.jsonl")]
-    for path, agent in sorted(candidates, key=lambda c: c[0].stat().st_mtime, reverse=True)[:200]:
+def detect_agent(env, parent_of, pid: int) -> tuple[str, str | None]:
+    """(agent, session id or None): the coding agent this runs under. Its own variables first (Claude
+    Code sets CLAUDECODE=1, and CLAUDE_CODE_SESSION_ID names its session; Codex's sandbox sets
+    CODEX_SANDBOX), then the processes above this one, up to MAX_HOPS, by executable name (claude,
+    codex, agy for Antigravity, pi); else "none". `env` is a mapping and `parent_of(pid)` gives
+    (parent pid, executable) or None, so tests pass their own."""
+    if env.get("CLAUDECODE") == "1":
+        return "claude-code", env.get("CLAUDE_CODE_SESSION_ID") or None
+    if env.get("CODEX_SANDBOX") or env.get("CODEX_SANDBOX_NETWORK_DISABLED"):
+        return "codex", None
+    seen = set()
+    for _ in range(MAX_HOPS):
+        if pid <= 1 or pid in seen:
+            break
+        seen.add(pid)
+        found = parent_of(pid)
+        if not found:
+            break
+        pid, comm = found
+        # A login shell shows as "-zsh"; a path as itself.
+        name = os.path.basename(comm.strip()).lstrip("-")
+        if name in AGENT_EXECUTABLES:
+            return AGENT_EXECUTABLES[name], None
+    return "none", None
+
+
+# --- finding the transcript ----------------------------------------------------------------------
+
+def mention_pattern(task: str, task_id: str | None) -> re.Pattern:
+    """What marks this incident in a transcript: its task's id, or the commands that named it by number
+    (`assess show 12`, `assess submit #12`), whole numbers only, so 1 never matches 12."""
+    parts = []
+    for ident in sorted({t for t in (task, task_id) if t and UUID.match(t)}):
+        parts.append(re.escape(ident))
+    number = task.lstrip("#") if task.lstrip("#").isdigit() else None
+    if number:
+        parts.append(rf"assess\s+(?:show|submit)\s+#?{number}(?!\d)")
+    return re.compile("|".join(parts) or r"(?!)")
+
+
+def _mentions(path: Path, pattern: re.Pattern) -> bool:
+    try:
+        with path.open(encoding="utf-8", errors="replace") as f:
+            return any(pattern.search(line) for line in f)
+    except OSError:
+        return False
+
+
+def _newest(paths) -> list[Path]:
+    def mtime(p):
         try:
-            with path.open(encoding="utf-8", errors="replace") as f:
-                if any(any(n in line for n in needles) for line in f):
-                    return path, agent
+            return p.stat().st_mtime
         except OSError:
-            continue
+            return 0
+    return sorted(paths, key=mtime, reverse=True)
+
+
+def claude_code_logs(home: Path, cwd, session_id: str | None) -> list[Path]:
+    """Claude Code's session logs: exactly `<session id>.jsonl` (in any project) when it names its
+    session, else this directory's project's, newest first."""
+    projects = home / ".claude" / "projects"
+    if session_id and re.fullmatch(r"[A-Za-z0-9-]+", session_id):
+        return _newest(projects.glob(f"*/{session_id}.jsonl"))
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(Path(cwd).resolve()))
+    return _newest((projects / slug).glob("*.jsonl"))
+
+
+def codex_logs(home: Path, cwd) -> list[Path]:
+    codex = home / ".codex" / "sessions"
+    return _newest(codex.rglob("rollout-*.jsonl")) if codex.is_dir() else []
+
+
+def _protobuf_strings(data: bytes, prefix: bytes):
+    """The length-prefixed strings in a protobuf blob that start with `prefix` (one or two byte lengths)."""
+    at = data.find(prefix)
+    while at != -1:
+        if at >= 1 and data[at - 1] < 0x80:
+            yield data[at: at + data[at - 1]]
+        if at >= 2 and data[at - 2] >= 0x80 and data[at - 1] < 0x80:
+            yield data[at: at + ((data[at - 2] & 0x7F) | (data[at - 1] << 7))]
+        at = data.find(prefix, at + 1)
+
+
+def antigravity_workspaces(home: Path, conversation: str) -> set[str]:
+    """The workspaces an Antigravity conversation ran in, from its record (opened read-only and
+    immutable, so nothing is written beside it): the file:// URIs in its metadata. Empty when that
+    can't be read."""
+    db = home / ".gemini" / "antigravity-cli" / "conversations" / f"{conversation}.db"
+    if not db.is_file():
+        return set()
+    try:
+        con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
+        try:
+            blobs = [row[0] for row in con.execute("SELECT data FROM trajectory_metadata_blob") if isinstance(row[0], bytes)]
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return set()
+    found = set()
+    for blob in blobs:
+        for uri in _protobuf_strings(blob, b"file://"):
+            found.add(urllib.parse.unquote(uri[len(b"file://"):].decode("utf-8", errors="replace")).rstrip("/"))
+    return found
+
+
+def antigravity_logs(home: Path, cwd) -> list[Path]:
+    """Antigravity's transcripts (brain/<conversation>/.system_generated/logs/transcript_full.jsonl),
+    newest first; those whose conversation ran in this directory before the rest."""
+    brain = home / ".gemini" / "antigravity-cli" / "brain"
+    if not brain.is_dir():
+        return []
+    logs = _newest(brain.glob("*/.system_generated/logs/transcript_full.jsonl"))[:200]
+    here = str(Path(cwd).resolve())
+    return sorted(logs, key=lambda p: here not in antigravity_workspaces(home, p.parents[2].name))
+
+
+def pi_logs(home: Path, cwd) -> list[Path]:
+    """pi's sessions for this directory: ~/.pi/agent/sessions/--<path, / as ->--/*.jsonl, newest first."""
+    slug = "--" + re.sub(r"[/\\:]", "-", re.sub(r"^[/\\]", "", str(Path(cwd).resolve()))) + "--"
+    return _newest((home / ".pi" / "agent" / "sessions" / slug).glob("*.jsonl"))
+
+
+def candidates(agent: str, session_id: str | None, home: Path, cwd) -> list[tuple[Path, str]]:
+    """(log, agent) to look in, newest first: the agent this runs under's own, else every one we know."""
+    finders = {
+        "claude-code": lambda: claude_code_logs(home, cwd, session_id),
+        "codex": lambda: codex_logs(home, cwd),
+        "antigravity": lambda: antigravity_logs(home, cwd),
+        "pi": lambda: pi_logs(home, cwd),
+    }
+    chosen = [agent] if agent in finders else list(finders)
+    return [(path, name) for name in chosen for path in finders[name]()][:200]
+
+
+def find_log(pattern: re.Pattern, agent: str, session_id: str | None, cwd, home: Path | None = None) -> tuple[Path, str] | None:
+    """(log, agent) of the newest transcript that mentions the incident. With the exact session named
+    (Claude Code's), only that one."""
+    for path, name in candidates(agent, session_id, home or Path.home(), cwd):
+        if _mentions(path, pattern):
+            return path, name
     return None
 
 
-def stretch(lines: list[str], needles: list[str]) -> list[str]:
+def stretch(lines: list[str], pattern: re.Pattern) -> list[str]:
     """The lines from the `assess next` or `assess show` that started the work on this incident (or its
     first mention) to its last mention: this assessment, not whatever else the agent session did."""
-    marks = [i for i, line in enumerate(lines) if any(n in line for n in needles)]
+    marks = [i for i, line in enumerate(lines) if pattern.search(line)]
     if not marks:
         return []
     starts = [i for i, line in enumerate(lines[: marks[0] + 1]) if re.search(r"assess (?:next|show)", line)]
     return lines[(starts[-1] if starts else marks[0]): marks[-1] + 1]
 
 
-def redact(lines: list[str], needles: list[str]) -> tuple[str, dict]:
+def redact(lines: list[str], pattern: re.Pattern) -> tuple[str, dict]:
     """The assessment's stretch of the transcript, cut down to the conversation and scrubbed, with counts."""
     counts: dict = {}
-    kept = stretch(lines, needles)
+    kept = stretch(lines, pattern)
     counts["linesOutside"] = len(lines) - len(kept)
     out = []
     for line in kept:
@@ -189,26 +297,30 @@ def redact(lines: list[str], needles: list[str]) -> tuple[str, dict]:
     return text, counts
 
 
-def send_trace(assessment_id: str, needles: list[str], cwd, agreed: str) -> dict:
+def send_trace(assessment_id: str, pattern: re.Pattern, agent: str, session_id: str | None, cwd, consent_version: str) -> dict:
     """Finds, redacts and sends the transcript. {"sent": True, ...} or {"sent": False, "reason": ...}."""
-    found = find_log(needles, cwd)
+    if not assessment_id:
+        return {"sent": False, "reason": "the platform's answer had no assessment id"}
+    found = find_log(pattern, agent, session_id, cwd)
     if not found:
-        return {"sent": False, "reason": "No Claude Code or Codex session log here mentions this incident."}
-    log, agent = found
-    text, counts = redact(log.read_text(encoding="utf-8", errors="replace").splitlines(), needles)
+        return {"sent": False, "reason": "no coding agent's session log here mentions this incident"}
+    log, log_agent = found
+    text, counts = redact(log.read_text(encoding="utf-8", errors="replace").splitlines(), pattern)
     if counts["lines"] == 0:
-        return {"sent": False, "reason": "The session log had nothing of this assessment to send."}
+        return {"sent": False, "reason": "the session log had nothing of this assessment to send"}
     data = gzip.compress(text.encode("utf-8"))
     try:
         res = request("POST", f"/api/v1/incidents/assessments/{_q(assessment_id)}/trace", {
-            "agent": agent,
-            "consentVersion": f"{agreed}:cli-tty",
+            "agent": log_agent,
+            "consentVersion": consent_version,
             "redaction": counts,
             "gzipBase64": base64.b64encode(data).decode(),
         }) or {}
     except ApiError as e:
-        return {"sent": False, "reason": str(e), "code": (e.body or {}).get("code")}
-    return {"sent": True, "traceId": res.get("traceId"), "bytes": len(data), "path": str(log), "redaction": counts}
+        body = e.body or {}
+        return {"sent": False, "reason": str(e), "code": body.get("code"), "consentUrl": body.get("consentUrl")}
+    return {"sent": True, "traceId": res.get("traceId"), "bytes": len(data), "path": str(log), "agent": log_agent,
+            "model": res.get("model"), "redaction": counts}
 
 
 # --- printing -----------------------------------------------------------------------------------
@@ -232,7 +344,7 @@ def render_list(data: dict) -> None:
     print("\nstationhouse assess next picks one for you; assess show <n> opens one.")
 
 
-def render_view(view: dict) -> None:
+def render_view(view: dict, commitment: bool = True) -> None:
     if view.get("revealed"):
         print(f"All {view.get('needed', 3)} assessments are in; the discussion is open on the site.")
     else:
@@ -241,7 +353,7 @@ def render_view(view: dict) -> None:
     if mine:
         p = mine.get("provenance") or {}
         print(f"Yours is in ({(mine.get('answers') or {}).get('risk', '?')} risk).")
-        if p.get("commitment"):
+        if commitment and p.get("commitment"):
             print(f"Its commitment: {p['commitment']}")
     elif view.get("blocked"):
         print(f"You can't assess it: {BLOCKED.get(view['blocked'], view['blocked'])}.")
@@ -258,3 +370,14 @@ def render_card(card: dict) -> None:
     view = card.get("assessment") or {}
     if view.get("blocked") is None and not view.get("mine"):
         print(f"\nWrite the answers (stationhouse assess template > answers.json), then: stationhouse assess submit {card.get('number')} --file answers.json")
+
+
+def render_consent(status: dict) -> None:
+    consent = status.get("consent")
+    if consent and status.get("current"):
+        print(f"Your agent's transcripts go with your assessments: you agreed ({consent.get('version')}, {consent.get('agreedAt')}).")
+    elif consent:
+        print(f"You agreed to an earlier wording ({consent.get('version')}); none are sent until you agree to {status.get('version')}.")
+    else:
+        print("Your agent's transcripts don't go with your assessments: you haven't agreed to share them.")
+    print(f"Only you can change this, in your browser: {status.get('url')}")
