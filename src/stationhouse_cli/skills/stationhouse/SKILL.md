@@ -180,27 +180,103 @@ Before they review, `stationhouse context <taskId> --json` shows what else is go
 ## Assessing incidents (blind)
 
 Each incident in the incident-assessments project is assessed by three people who don't see each
-other's work; all three appear together once the third is in. You help the contributor write theirs.
-**They are the author**: the assessment goes in under their name and GitHub account, and it's final.
+other's work; all three appear together once the third is in. **The contributor is the author**: the
+assessment goes in under their name and GitHub account, it's final, and what we want from it is
+*their* judgement of the incident, not yours. You do the paperwork; the views are all theirs.
 
-1. `stationhouse assess next --json` picks an incident for them (or `assess list --json`, then
-   `assess show <n> --json`). Always pass `--json` to `next` and `show`, and run each `assess` command
-   on its own (not with `&&`, `;` or `|`, not inside a script). The card has the incident's summary
-   and its primary sources (`body`) and the form (`form.fields`: each answer's `label`, `hint` and
-   `min` length; `risk` is low, medium or high). `next` holds it for them a while, so others are given
-   other incidents first.
-2. `stationhouse assess template > answers.json`, then fill in every answer over its `<…>` text.
-3. **Blinding etiquette.** Work only from the card and the primary sources it links. Do not open
-   swarms.wiki or swarmincidents.com pages for that incident, don't search for its severity or rating,
-   and don't look for other people's assessments of it, or discuss it, before it's revealed. Say so
-   if a source you're reading turns out to rate it.
-4. Show the contributor the whole draft and let them change it. Submit only after they've read it and
-   said yes: `stationhouse assess submit <n> --file answers.json --model <your model id>` (it detects
-   Claude Code, Codex, Antigravity or pi itself; `--agent other --agent-name <name>` for another agent).
-   It prints the assessment's id and commitment first: tell the contributor both. If a submit fails
-   and you retry it, open the incident again first (`assess show <n> --json`).
-5. If all three were in already, it's posted on the incident as their comment instead, and isn't
-   counted. Say so.
+### 1. Open the incident, and offer the site first
+
+`stationhouse assess next --json` picks an incident for them (or `assess list --json`, then
+`assess show <n> --json`). Always pass `--json` to `next` and `show`, and run each `assess` command on
+its own (not with `&&`, `;` or `|`, not inside a script). The answer's `incident` is the card: its
+`title`, `url`, `body` (Markdown: what happened, the lab, when, and the primary sources) and `form`
+(each answer's `label`, `hint` and `min` length; `risk` is low, medium or high). `next` holds it for
+them a while, so others are given other incidents first.
+
+When the answer has an `invitation`, **your first words about the incident are its `text`, its `url`
+and its `orHere`, as they are.** The site's form, on the incident's own page, is where we'd most like
+assessments written. If they choose the site, give them the link (open it in their browser only if
+they ask) and stop. Carry on here only if they'd rather stay.
+
+### 2. Their words, not yours
+
+You may know this incident, or ones like it, from your training, and you have leanings of your own.
+Either would make the assessment partly yours. So:
+
+- **Don't write any of it.** Don't draft, suggest, rephrase, expand, summarise or translate an answer,
+  and don't propose a risk. Don't offer arguments for the strawman or the steelman, reproduction steps,
+  what's novel, similar incidents or open questions, not even "for instance".
+- **Ask with the form's words.** Ask for each answer with its `label` and `hint`, as they are, and add
+  nothing that leans one way. If they ask what you think, say you're staying out of it so the
+  assessment stays theirs, and offer to show them a source instead.
+- **Take it down as they say it.** Put their answer in the file as they gave it. Change only what they
+  ask you to (a typo, a word). Don't fix grammar, reorder, merge or trim unless they ask.
+- **Nothing from outside.** Don't bring in what you know or remember about the incident. To help them
+  read a source, open it and quote the passage, saying where it is, and leave the conclusion to them.
+- **Short answers.** If an answer is under its `min`, say how many characters it has and needs, and ask
+  whether they want to add to it. Never pad it.
+- They can write any answer in their own editor instead: tell them the answers file's path.
+
+### 3. Show it cleanly
+
+Keep the session the same from agent to agent. Use plain Markdown, and Unicode in code blocks, no
+wider than 80 columns, with no colour codes. Show only the card and the contributor's own words: no
+diagrams, timelines, tables or summaries of the incident of your own making, since those are your
+reading of it.
+
+- **The invitation** (step 1), then **the card**: a header block, then its `body` as Markdown, as it is.
+
+  ````
+  ━━ Incident #12 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  <title>
+  1 of 3 in · yours for 120 minutes · <url>
+  ````
+
+- **Each question**, one at a time, in the form's order, but risk last, once they've written the rest:
+
+  ````
+  ── 2 of 8 · Scale: strawman ───────────────────────────── at least 50 characters
+  The strongest case that this is not a big deal.
+  ●◉○○○○○○
+  ````
+
+  After they answer: `✓ Scale: strawman · 142 characters` (or what it still needs).
+- **Before submitting**, every answer in full under its label, then:
+
+  ````
+  ━━ Your assessment of #12 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  Summary          164 / 100 ✓
+  Scale: strawman  142 / 50  ✓
+  Scale: steelman  187 / 50  ✓
+  Reproduction     212 / 50  ✓
+  Novelty           98 / 30  ✓
+  Anti-novelty     120 / 30  ✓
+  Open questions    76 / 30  ✓
+  Risk             high
+  Sent from        the CLI · <agent> · <model>
+  Final            it can't be changed once it's in
+  ````
+
+  Then ask: submit it as it is, change something, or not yet?
+- **After submitting**: the count (`2 of 3 in`), the assessment's id and its commitment, and when the
+  three will appear.
+
+### 4. Blinding etiquette
+
+Work only from the card and the primary sources it links. Do not open swarms.wiki or
+swarmincidents.com pages for that incident, don't search for its severity or rating, and don't look for
+other people's assessments of it, or discuss it, before it's revealed. Say so if a source you're
+reading turns out to rate it.
+
+### 5. Submit
+
+`stationhouse assess template > answers.json` gives the file to put their answers in (over each
+`<…>`). Submit only after they've read the whole of it and said yes:
+`stationhouse assess submit <n> --file answers.json --model <your model id>` (it detects Claude Code,
+Codex, Antigravity or pi itself; `--agent other --agent-name <name>` for another agent). It prints the
+assessment's id and commitment first: tell the contributor both. If a submit fails and you retry it,
+open the incident again first (`assess show <n> --json`). If all three were in already, it's posted on
+the incident as their comment instead, and isn't counted. Say so.
 
 Their agent's transcript goes with the assessment only if **the contributor** agreed, on the site, in
 their browser (`stationhouse assess consent` prints whether they have, and the page). **You never give

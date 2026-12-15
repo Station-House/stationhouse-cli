@@ -55,6 +55,12 @@ MAX_HOPS = 20
 TRACE_AGENTS = ("claude-code", "codex", "antigravity", "pi")
 TEXT_LIMIT = traces.TEXT_LIMIT
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+# Where we'd most like an assessment written: in the site's form, on the incident's own page, by the
+# person. `next` and `show` offer it before the card (and as `invitation` with --json, which the skill
+# tells agents to pass on in these words, first).
+WEB_INVITATION = ("We'd like you to assess this one on the site: the incident's page has its videos, diagrams and pictures, "
+                  "and a form to write your assessment in your own words:")
+OR_HERE = "Or write it here with your agent: it asks you each question and takes down your answers as you give them."
 
 
 def _q(s: str) -> str:
@@ -848,7 +854,24 @@ def render_view(view: dict, commitment: bool = True) -> None:
         print(f"You can't assess it: {BLOCKED.get(view['blocked'], view['blocked'])}.")
 
 
+def invitation(card: dict) -> dict | None:
+    """The invitation to write the assessment on the site, for an incident the member can still assess
+    (as the card's "Write the answers" line): {url, text, orHere}, or None."""
+    view = card.get("assessment") or {}
+    if not card.get("url") or view.get("blocked") is not None or view.get("mine"):
+        return None
+    return {"url": card["url"], "text": WEB_INVITATION, "orHere": OR_HERE}
+
+
 def render_card(card: dict) -> None:
+    offer = invitation(card)
+    if offer:
+        # Above the card, so it's the first thing read. Its lines never start `#<n>  `: CARD_HEADER
+        # finds the card's own header under it.
+        print(offer["text"])
+        print(f"  {offer['url']}")
+        print(offer["orHere"])
+        print()
     print(f"#{card.get('number')}  {card.get('title', '')}")
     if card.get("url"):
         print(card["url"])

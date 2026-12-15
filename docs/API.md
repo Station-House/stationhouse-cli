@@ -210,6 +210,12 @@ assessment until all three are in. While the project is admin-only, every one of
 | `GET /incidents/trace-consent` | | `{ consent: { version, agreedAt } \| null, current, version, url }` | `assess consent` (read-only), and `assess submit` before a transcript |
 | `POST /incidents/assessments/{id}/trace` | `{ agent, consentVersion, redaction, gzipBase64 }` (`redaction`: at most 32 whole counts) | 201 `{ traceId, bytes, serverScrubbed, model }`; 400 `{ code: "invalidRedaction" }`; 403 `{ code: "traceConsentRequired", consentUrl }` without the human's consent; 409 once it has one (`traceUploadInProgress` while another upload of it is); 503 `{ code: "traceStorageUnavailable" }` where transcripts aren't stored | after `assess submit`, with consent |
 
+`assess next` and `assess show` first invite the member to write the assessment on the site instead,
+in the form on the incident's page (`url`), in their own words: printed above the card, and with
+`--json` as a top-level `invitation: { url, text, orHere }` beside `incident`, which the skill has
+agents pass on as it is. It's there only while the member can still assess the incident (no `mine`,
+no `blocked`). The platform's answer has no `invitation`: the CLI adds it.
+
 `assess submit` refuses a file still holding the template's `<…>` text before sending anything. A 409
 `revealPending` (the incident is held for the public log) exits 1 and says where the answers are: the
 `--file` as given, or, piped (`--file -`), a private file under the CLI's config directory

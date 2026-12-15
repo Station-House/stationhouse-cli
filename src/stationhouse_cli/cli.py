@@ -1605,8 +1605,14 @@ def cmd_assess_list(args):
     _emit(args, assess.listing(), assess.render_list)
 
 
+def _with_invitation(data: dict) -> dict:
+    """The answer with the invitation to write it on the site (assess.invitation) after its `incident`."""
+    offer = assess.invitation(data["incident"]) if isinstance(data.get("incident"), dict) else None
+    return {**data, "invitation": offer} if offer else data
+
+
 def cmd_assess_next(args):
-    data = assess.pick_next()
+    data = _with_invitation(assess.pick_next())
 
     def human(d):
         if not d.get("incident"):
@@ -1619,7 +1625,7 @@ def cmd_assess_next(args):
 
 
 def cmd_assess_show(args):
-    _emit(args, {"incident": assess.show(args.task_id)}, lambda d: assess.render_card(d["incident"]))
+    _emit(args, _with_invitation({"incident": assess.show(args.task_id)}), lambda d: assess.render_card(d["incident"]))
 
 
 def cmd_assess_template(args):

@@ -88,7 +88,7 @@ def test_list_json_is_the_platforms_answer(incidents, capsys):
 def test_next_prints_the_card_with_its_sources_and_the_hold(incidents, capsys):
     code, out, _ = run(capsys, "assess", "next")
     assert code == 0
-    assert out.startswith("#1  Assess: Agent breaks out (one)\nhttp://localhost/incident-assessments/tasks/1\n")
+    assert "\n#1  Assess: Agent breaks out (one)\nhttp://localhost/incident-assessments/tasks/1\n" in out
     assert "## Sources" in out and "https://lab.example/one" in out
     assert "0 of 3 assessments in. Nobody reads any until all are." in out
     assert "stationhouse assess submit 1 --file answers.json" in out
@@ -104,8 +104,38 @@ def test_next_says_when_nothing_waits(incidents, capsys):
 
 def test_show_takes_the_number(incidents, capsys):
     code, out, _ = run(capsys, "assess", "show", "2")
-    assert code == 0 and out.startswith("#2  Assess: Agent breaks out (two)")
+    assert code == 0 and "\n#2  Assess: Agent breaks out (two)\n" in out
     assert incidents.calls[-1]["path"] == f"{BASE}/2"
+
+
+def test_next_and_show_first_invite_the_member_to_write_it_on_the_site(incidents, capsys):
+    for argv, url in ((("assess", "next"), "http://localhost/incident-assessments/tasks/1"),
+                      (("assess", "show", "2"), "http://localhost/incident-assessments/tasks/2")):
+        out = run(capsys, *argv)[1]
+        assert out.startswith(f"{assess.WEB_INVITATION}\n  {url}\n{assess.OR_HERE}\n\n#")
+        # The card under it is still the one a transcript's `next` is read as opening.
+        assert assess.card_of(out, False) == (url.rsplit("/", 1)[1], url.rsplit("/", 1)[1])
+
+
+def test_next_and_show_json_carry_the_invitation_beside_the_card(incidents, capsys):
+    data = json.loads(run(capsys, "assess", "next", "--json")[1])
+    assert data["incident"] == fixture("incident-next")["incident"] and data["holdMinutes"] == 120
+    assert data["invitation"] == {"url": "http://localhost/incident-assessments/tasks/1", "text": assess.WEB_INVITATION, "orHere": assess.OR_HERE}
+    out = run(capsys, "assess", "show", "2", "--json")[1]
+    assert json.loads(out)["invitation"]["url"] == "http://localhost/incident-assessments/tasks/2"
+    assert assess.card_of(out, True) == (fixture("incident-show")["incident"]["taskId"], "2")
+
+
+def test_no_invitation_once_theirs_is_in_or_they_cant_assess_it(incidents, capsys):
+    card = fixture("incident-next")["incident"]
+    done = {**card, "assessment": SUBMIT["assessment"]}
+    blocked = {**card, "assessment": {**card["assessment"], "blocked": "join"}}
+    assert assess.invitation(done) is None and assess.invitation(blocked) is None
+    assert assess.invitation({**card, "url": None}) is None
+    incidents.routes[("GET", f"{BASE}/2")] = (200, {"incident": done})
+    out = run(capsys, "assess", "show", "2")[1]
+    assert out.startswith("#1  ") and assess.WEB_INVITATION not in out
+    assert "invitation" not in json.loads(run(capsys, "assess", "show", "2", "--json")[1])
 
 
 def test_template_is_json_to_fill_in_with_each_hint(incidents, capsys):
