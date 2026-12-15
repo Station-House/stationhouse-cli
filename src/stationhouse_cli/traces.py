@@ -20,6 +20,25 @@ TOOL_RESULT = "[tool output removed]"
 # Claude Code keeps whole file contents and command output here; the conversation doesn't need them.
 DROP_KEYS = {"toolUseResult", "snapshot", "file", "originalFile", "structuredPatch"}
 
+# A NAME_KEY=value / "api_key": "value" pair: the name (any word holding KEY, TOKEN, SECRET, PASSWORD,
+# PASSWD or CREDENTIAL), its closing quote if any (JSON-escaped too), `:` or `=`, then the whole value:
+#  - quoted in JSON-escaped double quotes, inside a JSON string ({\"api_key\":\"value\"}, or escaped
+#    twice, \\\"), to the quote escaped as its opening one was, its more-escaped quotes inside it;
+#  - quoted in double or single quotes, to the quote that closes it or the line's end, spaces and
+#    backslash escapes (\" \' \\) inside it, a single quote after any backslashes an escaped one; a "
+#    that only closes a JSON string the pair ends ("…token: ", "next": …) is no value's;
+#  - unquoted: 8 or more characters up to a space, quote, comma or }, a backslash and the character after
+#    it counting as one (PASSWORD=abc\defgh12345).
+# Each quote that closes a value is kept, so JSON around it stays JSON. Same as src/lib/design-traces.ts;
+# cli/tests/fixtures/secret-scrub.json holds the cases both are tested on.
+KEY_VALUE = (
+    r"""\b[A-Za-z_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Za-z_]*(?:\\*["'])?\s*[:=]\s*"""
+    r"""(?:(\\+)"(?:(?!\1")(?:\\+[^\\\n]|[^"\\\n]))+"""
+    r"""|"(?!\s*(?:[,:]\s*"|[}\]]))(?:\\[^\n]|[^"\\\n])+"""
+    r"""|'(?!"\s*[,:}\]])(?:\\+'|\\[^\n]|[^'\\\n])+"""
+    r"""|(?:\\[^"'\n]|[^\s"'\\,}]){8,})"""
+)
+
 SECRET_PATTERNS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"),
@@ -34,9 +53,8 @@ SECRET_PATTERNS = [
     re.compile(r"\b[Bb]earer\s+[A-Za-z0-9._~+/=-]{20,}"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
     re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
-    # NAME_KEY=value / "api_key": "value" pairs, whatever the value looks like; inside a JSON string too,
-    # where the pair's quotes are escaped ({\"api_key\":\"value\"}). Same as src/lib/design-traces.ts.
-    re.compile(r"\b[A-Za-z_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Za-z_]*\\?[\"']?\s*[:=]\s*\\?[\"']?[^\s\"'\\,}]{8,}", re.I),
+    # NAME_KEY=value / "api_key": "value" pairs, whatever the value looks like (KEY_VALUE).
+    re.compile(KEY_VALUE, re.I),
     # Long random-looking strings (keys printed with no recognisable prefix, e.g. by a keychain lookup).
     re.compile(r"\b(?=[A-Za-z0-9_+/=-]{32,}\b)(?=\S*[A-Z])(?=\S*[a-z])(?=\S*\d)[A-Za-z0-9_+/=-]{32,}\b"),
 ]

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from stationhouse_cli import assess, cli
+from stationhouse_cli import assess, cli, traces
 
 FIXTURES = Path(__file__).parent / "fixtures" / "v1"
 BASE = "/api/v1/incidents"
@@ -543,6 +543,25 @@ def test_secrets_are_scrubbed_from_each_string_before_it_is_serialised():
     text, counts = assess.redact(lines, "claude-code", assess.Stretch(0, 0))
     assert "example123456" not in text and "abcdefghijkl" not in text and counts["secrets"] == 2
     assert json.loads(text)["message"]["content"][0]["text"].startswith("the config: {")
+
+
+# The cases the CLI's scrub (traces.scrub) and the server's (src/lib/design-traces.ts) are both tested on.
+SCRUB_CASES = json.loads((Path(__file__).parent / "fixtures" / "secret-scrub.json").read_text())
+
+
+@pytest.mark.parametrize("case", SCRUB_CASES, ids=[c["note"] for c in SCRUB_CASES])
+def test_each_secret_goes_whole_as_text_in_a_message_and_in_a_raw_json_line(case):
+    assert traces.scrub(case["text"])[0] == case["scrubbed"]
+    # In a message: each string is scrubbed decoded (assess.redact).
+    entry = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": case["text"]}]}}
+    sent, _ = assess.redact([json.dumps(entry)], "claude-code", assess.Stretch(0, 0))
+    # As raw JSONL (a design trace): the line stays JSON. A case marked decodedOnly is found only decoded.
+    texts = [json.loads(sent)["message"]["content"][0]["text"]]
+    if not case.get("decodedOnly"):
+        texts.append(json.loads(traces.scrub(json.dumps(entry))[0])["message"]["content"][0]["text"])
+    for text in texts:
+        for secret in case["gone"]:
+            assert secret not in text, (secret, text)
 
 
 # ---------------------------------------------------------------- which commands mark the stretch
