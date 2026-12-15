@@ -559,15 +559,17 @@ def _entries(lines: list[str]) -> list:
 
 # --- what of the stretch is sent ------------------------------------------------------------------
 
-# The wrappers a harness writes as a whole turn of the person's that the person didn't write: command
-# and hook output, injected context, the editor's selection. A turn that starts with one is dropped whole.
+# The wrappers a harness writes into a turn of the person's that the person didn't write: command and
+# hook output, injected context, the editor's selection. A turn with one anywhere in it (opening or
+# closing, at its start or after the person's own words) is dropped whole, as is one that opens with
+# Codex's AGENTS.md instructions.
 INJECTED_TAGS = (
     "system-reminder", "task-notification", "local-command-stdout", "local-command-stderr", "local-command-caveat",
     "command-name", "command-message", "command-args", "command-stdout", "command-stderr", "bash-input", "bash-stdout",
     "bash-stderr", "ide_selection", "ide_opened_file", "ide_diagnostics", "user-prompt-submit-hook", "post-tool-use-hook",
     "environment_context", "user_instructions", "user_shell_command", "turn_aborted", "permissions", "skill",
 )
-INJECTED_TURN = re.compile(r"^\s*(?:<(?:" + "|".join(re.escape(t) for t in INJECTED_TAGS) + r")\b|# AGENTS\.md instructions)", re.IGNORECASE)
+INJECTED_TURN = re.compile(r"</?(?:" + "|".join(re.escape(t) for t in INJECTED_TAGS) + r")\b|^\s*# AGENTS\.md instructions", re.IGNORECASE)
 # Claude Code's flags on entries that aren't the person's or the agent's own words in this conversation.
 CLAUDE_NOT_SAID = ("isMeta", "isSidechain", "isCompactSummary", "isVisibleInTranscriptOnly")
 
@@ -592,7 +594,7 @@ def _blocks(content, kinds) -> list:
 
 def _said(texts: list, counts: dict, person: bool) -> list[str] | None:
     """A turn's texts, or None for the whole turn when it's the person's and the harness wrote it."""
-    if person and any(isinstance(t, str) and INJECTED_TURN.match(t) for t in texts):
+    if person and any(isinstance(t, str) and INJECTED_TURN.search(t) for t in texts):
         counts["injectedTurns"] = counts.get("injectedTurns", 0) + 1
         return None
     kept = [t for t in (_trim(t, counts) for t in texts) if t]
@@ -606,9 +608,9 @@ def _model(value) -> dict:
 def conversation(entry, agent: str, counts: dict) -> dict | None:
     """What of one transcript entry is sent, by allowlist, per harness: only what the person and the agent
     wrote to each other (their messages' text), and the model, in the shape the server reads it from
-    (src/server/incidents/trace-model.ts). A turn of the person's that the harness wrote (command output,
-    injected context, an editor selection: INJECTED_TURN, and Claude Code's CLAUDE_NOT_SAID entries) is
-    dropped whole; nothing is cut out of a turn. Every tool call (its arguments too), tool result,
+    (src/server/incidents/trace-model.ts). A turn of the person's that the harness wrote, or wrote into
+    (command output, injected context, an editor selection: a wrapper of INJECTED_TURN anywhere in it, and
+    Claude Code's CLAUDE_NOT_SAID entries) is dropped whole; nothing is cut out of a turn. Every tool call (its arguments too), tool result,
     thought, attachment and anything else is dropped (None)."""
     if not isinstance(entry, dict):
         return None
@@ -645,7 +647,10 @@ def conversation(entry, agent: str, counts: dict) -> dict | None:
         if kind == "USER_INPUT" and entry.get("source") == "USER_EXPLICIT":
             # The person's words are the <USER_REQUEST> it opens with, up to its first close; what the
             # harness adds after it is never read. A turn of any other shape goes whole.
+            # A request with a harness's wrapper in it goes whole too.
             m = re.match(r"\s*<USER_REQUEST>([\s\S]*?)</USER_REQUEST>", content) if isinstance(content, str) else None
+            if m is not None and INJECTED_TURN.search(m.group(1)):
+                m = None
             text = _trim(m.group(1), counts) if m else None
             if m is None:
                 counts["injectedTurns"] = counts.get("injectedTurns", 0) + 1

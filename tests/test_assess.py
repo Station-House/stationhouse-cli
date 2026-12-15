@@ -530,6 +530,20 @@ def test_turns_the_harness_wrote_go_whole_and_nothing_is_cut_out_of_a_turn():
     # The person's own words stay as they wrote them, angle brackets and all.
     assert said("why does <div> wrap?")["message"]["content"] == [{"type": "text", "text": "why does <div> wrap?"}]
     assert counts["injectedTurns"] == 6
+    # A reviewer's case: a wrapper anywhere in the turn, after the person's own words, takes the turn with it.
+    for content in ("ordinary text <bash-stdout>FILE-CONTENTS</bash-stdout>", "see this:\n<SYSTEM-REMINDER>INJECTED</system-reminder>",
+                    "tail of it FILE-CONTENTS</local-command-stdout>",
+                    [{"type": "text", "text": "my words"}, {"type": "text", "text": "and <ide_selection>FILE-CONTENTS</ide_selection>"}]):
+        assert said(content) is None, content
+    assert counts["injectedTurns"] == 10
+    for agent, entry in (
+        ("codex", {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [
+            {"type": "input_text", "text": "words then <environment_context>INJECTED</environment_context>"}]}}),
+        ("pi", {"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": "words <skill name=\"x\">INJECTED</skill>"}]}}),
+        ("antigravity", {"type": "USER_INPUT", "source": "USER_EXPLICIT",
+                         "content": "<USER_REQUEST>words <ide_opened_file>INJECTED</ide_opened_file></USER_REQUEST>"}),
+    ):
+        assert assess.conversation(entry, agent, counts) is None, agent
     # Antigravity: only the request it opens with, up to its first close; another shape goes whole.
     ag = lambda content: assess.conversation({"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": content}, "antigravity", counts)
     assert ag("<USER_REQUEST>hi</USER_REQUEST><ADDITIONAL_METADATA><USER_REQUEST>INJECTED</USER_REQUEST></ADDITIONAL_METADATA>")["content"] == "hi"
