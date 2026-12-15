@@ -1708,9 +1708,11 @@ def cmd_assess_submit(args):
         # Held for the public log: too late to count, too early to post as a comment. Nothing of theirs is lost.
         if e.status != 409 or e.body.get("code") != assess.REVEAL_PENDING:
             raise
-        lines = assess.reveal_pending_lines(str(e), args.task_id, args.file)
+        # Piped in, they'd go with stdin: kept in a private file of their own, and that's where they are.
+        kept = str(assess.keep_answers(args.task_id, answers)) if args.file == "-" else args.file
+        lines = assess.reveal_pending_lines(str(e), args.task_id, kept)
         if args.json:
-            print(json.dumps({"status": "reveal-pending", "counted": False, "message": str(e), "answersFile": args.file}, indent=2))
+            print(json.dumps({"status": "reveal-pending", "counted": False, "message": str(e), "answersFile": kept}, indent=2))
         else:
             print("\n".join(lines), file=sys.stderr)
         return 1

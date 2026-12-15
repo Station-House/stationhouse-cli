@@ -28,11 +28,13 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 from pathlib import Path
 
 from . import traces
 from .client import ApiError, request
+from .config import config_dir
 
 AGENTS = ("claude-code", "codex", "antigravity", "pi", "other", "none")
 BLOCKED = {
@@ -858,11 +860,30 @@ def render_card(card: dict) -> None:
         print(f"\nWrite the answers (stationhouse assess template > answers.json), then: stationhouse assess submit {card.get('number')} --file answers.json")
 
 
+def keep_answers(task: str, answers: dict) -> Path:
+    """Piped answers (`--file -`) the platform didn't take (held for the public log): kept in a file
+    of their own, readable by this user only (0600, in a 0700 directory under the CLI's own
+    config_dir()), so nothing is lost with stdin. Its path is what to send again."""
+    folder = config_dir() / "kept-answers"
+    folder.mkdir(parents=True, exist_ok=True)
+    os.chmod(folder, 0o700)
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "-", task.lstrip("#"))[:40] or "incident"
+    fd, path = tempfile.mkstemp(dir=folder, prefix=f"incident-{safe}-", suffix=".json")
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"answers": answers}, f, ensure_ascii=False, indent=2)
+    except BaseException:
+        os.unlink(path)
+        raise
+    return Path(path)
+
+
 def reveal_pending_lines(message: str, task: str, path: str) -> list[str]:
     """What `assess submit` says when the incident is held for the public log: the platform's message,
-    and that the answers are still where they were, to send again once it's revealed."""
-    again = f"stationhouse assess submit {task} --file {path}" if path != "-" else f"stationhouse assess submit {task} --file <your answers>"
-    return [message, f"Your answers weren't sent anywhere else and are still in {path if path != '-' else 'what you piped in'}: run `{again}` once it's revealed."]
+    and that the answers are still where they were (piped ones: where keep_answers put them), to send
+    again once it's revealed."""
+    return [message, f"Your answers weren't sent anywhere else and are still in {path}: run `stationhouse assess submit {task} --file {shlex.quote(path)}` once it's revealed."]
 
 
 def render_consent(status: dict) -> None:

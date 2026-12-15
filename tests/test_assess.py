@@ -6,6 +6,7 @@ gave on the site, never asked for here, and never failing the assessment itself.
 import base64
 import gzip
 import hashlib
+import io
 import json
 import re
 from pathlib import Path
@@ -276,6 +277,32 @@ def test_a_submission_while_the_reveal_is_held_keeps_the_answers_and_says_to_sen
     assert [c["path"] for c in incidents.calls] == [f"{BASE}/{TASK}/assessment"], "no transcript, nothing else"
     code, out, _ = run(capsys, "assess", "submit", TASK, "--file", answers_file, "--json")
     assert code == 1 and json.loads(out) == {"status": "reveal-pending", "counted": False, "message": body["error"], "answersFile": answers_file}
+
+
+def test_piped_answers_refused_while_the_reveal_is_held_are_kept_in_a_private_file(incidents, capsys, monkeypatch, tmp_path):
+    body = fixture("incident-submit-reveal-pending")
+    incidents.routes[("POST", f"{BASE}/{TASK}/assessment")] = (409, body)
+    kept_paths = []
+    for flags in ([], ["--json"]):
+        monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"answers": MINE["answers"]})))
+        code, out, err = run(capsys, "assess", "submit", TASK, "--file", "-", *flags)
+        assert code == 1
+        if flags:
+            answer = json.loads(out)
+            path = Path(answer["answersFile"])
+            assert answer == {"status": "reveal-pending", "counted": False, "message": body["error"], "answersFile": str(path)}
+        else:
+            [path_text] = re.findall(r"still in (\S+): run", err)
+            path = Path(path_text)
+            assert f"run `stationhouse assess submit {TASK} --file {path}` once it's revealed." in err
+        # Under the CLI's own config directory, readable by this user only, holding exactly what was piped.
+        assert path.parent == tmp_path / "cfg" / "stationhouse" / "kept-answers"
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert path.parent.stat().st_mode & 0o777 == 0o700
+        assert json.loads(path.read_text()) == {"answers": MINE["answers"]}
+        assert assess.read_answers(str(path)) == MINE["answers"], "sendable again as it is"
+        kept_paths.append(path)
+    assert kept_paths[0] != kept_paths[1], "one file each, never overwritten"
 
 
 def test_signed_out_it_asks_to_sign_in(api, capsys):
