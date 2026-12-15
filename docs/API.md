@@ -206,11 +206,17 @@ assessment until all three are in. While the project is admin-only, every one of
 | `GET /incidents` | | `{ incidents: [{ taskId, number, title, submitted, needed, revealed, mine, blocked }], form }` | `assess list`, `assess template` (the skeleton from `form.fields`) |
 | `POST /incidents/next` | | `{ incident: { taskId, number, title, url, body, form, assessment } \| null, holdMinutes }`; 403 before joining or without GitHub | `assess next` |
 | `GET /incidents/{task}` | | `{ incident: card }`; `{task}` is the number or the id | `assess show <task>` |
-| `POST /incidents/{task}/assessment` | `{ answers, agent?, agentName?, model? }` | 201 `{ status: "submitted", counted: true, assessment }` (its `mine` carries the commitment), or 200 `{ status: "posted-as-comment", counted: false, commentId, assessment }` when all three were in already | `assess submit <task> --file F [--agent A] [--agent-name N] [--model M] [--transcript LOG] [--no-trace]` |
+| `POST /incidents/{task}/assessment` | `{ answers, agent?, agentName?, model? }` | 201 `{ status: "submitted", counted: true, assessment }` (its `mine` carries the commitment), or 200 `{ status: "posted-as-comment", counted: false, commentId, assessment }` when all three were in already | `assess submit <task> --file F [--agent A] [--agent-name N] [--model M] [--transcript LOG] [--no-trace] [--print-answers-on-failure]` |
 | `GET /incidents/trace-consent` | | `{ consent: { version, agreedAt } \| null, current, version, url }` | `assess consent` (read-only), and `assess submit` before a transcript |
 | `POST /incidents/assessments/{id}/trace` | `{ agent, consentVersion, redaction, gzipBase64 }` (`redaction`: at most 32 whole counts) | 201 `{ traceId, bytes, serverScrubbed, model }`; 400 `{ code: "invalidRedaction" }`; 403 `{ code: "traceConsentRequired", consentUrl }` without the human's consent; 409 once it has one (`traceUploadInProgress` while another upload of it is); 503 `{ code: "traceStorageUnavailable" }` where transcripts aren't stored | after `assess submit`, with consent |
 
-`assess submit` refuses a file still holding the template's `<…>` text before sending anything. Its
+`assess submit` refuses a file still holding the template's `<…>` text before sending anything. A 409
+`revealPending` (the incident is held for the public log) exits 1 and says where the answers are: the
+`--file` as given, or, piped (`--file -`), a private file under the CLI's config directory
+(`kept-answers/`, 0600), else a private temporary file in the system's temp directory (0600; `--json`:
+`answersFileTemporary: true`). If neither can be written, the answers aren't printed (stdout may be a
+log): it says they weren't kept and that whatever was piped in still has them; `--print-answers-on-failure`
+prints them on stdout instead (`--json`: `answers`, with `answersFile` null and `keepError`). Its
 `--agent` defaults to the agent it runs under: Claude Code (`CLAUDECODE=1`; `CLAUDE_CODE_SESSION_ID`
 names its session), Codex (`CODEX_SANDBOX`), else the first of `claude`, `codex`, `agy` (Antigravity)
 or `pi` among the processes above it (up to 20, by executable name); else `none`. With `--agent

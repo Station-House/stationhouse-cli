@@ -860,21 +860,11 @@ def render_card(card: dict) -> None:
         print(f"\nWrite the answers (stationhouse assess template > answers.json), then: stationhouse assess submit {card.get('number')} --file answers.json")
 
 
-def keep_answers(task: str, answers: dict) -> Path:
-    """Piped answers (`--file -`) the platform didn't take (held for the public log): kept in a file
-    of their own, readable by this user only (0600, in a 0700 directory under the CLI's own
-    config_dir()), so nothing is lost with stdin. Its path is what to send again.
-
-    Serialized first, as escaped JSON (ASCII only), so no answer, a lone surrogate included, can fail
-    the write once the file exists. Raises OSError when they couldn't be kept (the caller says so and
-    prints them); nothing written is ever deleted, and the file's descriptor is always closed."""
-    text = json.dumps({"answers": answers}, ensure_ascii=True, indent=2) + "\n"
-    folder = config_dir() / "kept-answers"
-    folder.mkdir(parents=True, exist_ok=True)
-    os.chmod(folder, 0o700)
-    safe = re.sub(r"[^A-Za-z0-9_-]+", "-", task.lstrip("#"))[:40] or "incident"
-    # mkstemp makes it 0600 on POSIX; fchmod says so again where there is one (not on Windows).
-    fd, path = tempfile.mkstemp(dir=folder, prefix=f"incident-{safe}-", suffix=".json")
+def _write_private(folder: Path, prefix: str, text: str) -> Path:
+    """`text` in a new file of its own in `folder`, readable by this user only (mkstemp: 0600 on POSIX;
+    fchmod says so again where there is one, not on Windows). Raises OSError when it can't be written;
+    nothing written is ever deleted, and the file's descriptor is always closed."""
+    fd, path = tempfile.mkstemp(dir=folder, prefix=prefix, suffix=".json")
     try:
         if hasattr(os, "fchmod"):
             os.fchmod(fd, 0o600)
@@ -887,20 +877,72 @@ def keep_answers(task: str, answers: dict) -> Path:
     return Path(path)
 
 
-def reveal_pending_lines(message: str, task: str, path: str) -> list[str]:
+def _os_error_text(err: OSError) -> str:
+    return f"{err.strerror or err}: {err.filename}" if err.filename else (str(err) or type(err).__name__)
+
+
+class AnswersNotKept(OSError):
+    """Neither place keep_answers tries could take the answers: why, for each."""
+
+    def __init__(self, why: str):
+        super().__init__(why)
+        self.why = why
+
+
+def keep_answers(task: str, answers: dict) -> tuple[Path, bool]:
+    """Piped answers (`--file -`) the platform didn't take (held for the public log): kept in a file
+    of their own, readable by this user only, so nothing is lost with stdin. Its path is what to send
+    again, and whether it's the private file it should be in (True) or the fallback (False).
+
+    First in a 0700 directory under the CLI's own config_dir(), `kept-answers/`; if that can't be
+    written, in a private temporary file (tempfile.mkstemp in the system's temp directory, 0600). Never
+    on stdout: the caller does that only when asked to (`--print-answers-on-failure`).
+
+    Serialized first, as escaped JSON (ASCII only), so no answer, a lone surrogate included, can fail
+    the write once the file exists. Raises AnswersNotKept (an OSError) when neither could be written;
+    nothing written is ever deleted, and every descriptor is always closed."""
+    text = json.dumps({"answers": answers}, ensure_ascii=True, indent=2) + "\n"
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "-", task.lstrip("#"))[:40] or "incident"
+    prefix = f"incident-{safe}-"
+    try:
+        folder = config_dir() / "kept-answers"
+        folder.mkdir(parents=True, exist_ok=True)
+        os.chmod(folder, 0o700)
+        return _write_private(folder, prefix, text), True
+    except OSError as first:
+        try:
+            return _write_private(Path(tempfile.gettempdir()), f"stationhouse-kept-answers-{prefix}", text), False
+        except OSError as second:
+            raise AnswersNotKept(f"{_os_error_text(first)}; then the temp directory: {_os_error_text(second)}") from second
+
+
+def reveal_pending_lines(message: str, task: str, path: str, temporary: bool = False) -> list[str]:
     """What `assess submit` says when the incident is held for the public log: the platform's message,
     and that the answers are still where they were (piped ones: where keep_answers put them), to send
-    again once it's revealed. Every argument of the command is quoted for the shell (a task like #12)."""
-    return [message, f"Your answers weren't sent anywhere else and are still in {path}: run `stationhouse assess submit {shlex.quote(task)} --file {shlex.quote(path)}` once it's revealed."]
+    again once it's revealed. Every argument of the command is quoted for the shell (a task like #12).
+    `temporary`: kept in the system's temp directory, which may be cleared: copy them somewhere safe."""
+    where = (f"couldn't be kept under the CLI's config directory, so they're in a private temporary file, {path} "
+             "(the system may clear it: copy it somewhere safe)" if temporary else f"are still in {path}")
+    return [message, f"Your answers weren't sent anywhere else and {where}: run `stationhouse assess submit {shlex.quote(task)} --file {shlex.quote(path)}` once it's revealed."]
 
 
-def unkept_lines(message: str, task: str, why: str) -> list[str]:
-    """What `assess submit` says when piped answers held for the public log couldn't be kept in a file
-    (keep_answers failed): the platform's message, why, and that they're on stdout to save and send again."""
+PRINT_ANSWERS_FLAG = "--print-answers-on-failure"
+
+
+def unkept_lines(message: str, task: str, why: str, printed: bool) -> list[str]:
+    """What `assess submit` says when piped answers held for the public log couldn't be kept in any file
+    (keep_answers failed): the platform's message and why. `printed` (PRINT_ANSWERS_FLAG given): they're
+    on stdout, to save and send again. Otherwise they aren't printed anywhere: whatever was piped in still
+    has them, and the flag prints them."""
+    command = f"stationhouse assess submit {shlex.quote(task)} --file <that file>"
+    if printed:
+        return [message, f"Your answers weren't sent anywhere else, and couldn't be kept in a file ({why}), so they're printed on stdout, "
+                         f"as {PRINT_ANSWERS_FLAG} asked: save them to a file, then run `{command}` once it's revealed."]
     return [
         message,
-        f"Your answers weren't sent anywhere else, and couldn't be kept in a file ({why}), so they're printed on stdout: "
-        f"save them to a file, then run `stationhouse assess submit {shlex.quote(task)} --file <that file>` once it's revealed.",
+        f"Your answers weren't sent anywhere else, and they weren't kept: no file could be written ({why}). "
+        "Whatever you piped in (the file or command it came from) still has them: save them from there to a file, then run "
+        f"`{command}` once it's revealed. To have them printed on stdout instead, run this again with {PRINT_ANSWERS_FLAG}.",
     ]
 
 

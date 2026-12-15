@@ -1708,25 +1708,32 @@ def cmd_assess_submit(args):
         # Held for the public log: too late to count, too early to post as a comment. Nothing of theirs is lost.
         if e.status != 409 or e.body.get("code") != assess.REVEAL_PENDING:
             raise
-        # Piped in, they'd go with stdin: kept in a private file of their own, and that's where they are.
-        # If that fails, they're printed instead (stdout), with why: never lost silently.
-        kept, why = args.file, None
+        # Piped in, they'd go with stdin: kept in a private file of their own (or, failing that, a private
+        # temporary one), and that's where they are. If neither can be written, they're never printed
+        # unless asked (--print-answers-on-failure): stdout may be a log. Never lost silently.
+        kept, temporary, why = args.file, False, None
         if args.file == "-":
             try:
-                kept = str(assess.keep_answers(args.task_id, answers))
-            except OSError as err:
-                kept = None
-                why = f"{err.strerror or err}: {err.filename}" if err.filename else (str(err) or type(err).__name__)
+                path, private = assess.keep_answers(args.task_id, answers)
+                kept, temporary = str(path), not private
+            except assess.AnswersNotKept as err:
+                kept, why = None, err.why
+        printing = kept is None and args.print_answers_on_failure
         if args.json:
             out = {"status": "reveal-pending", "counted": False, "message": str(e), "answersFile": kept}
+            if temporary:
+                out["answersFileTemporary"] = True
             if kept is None:
-                out.update({"answers": answers, "keepError": why})
+                out["keepError"] = why
+                if printing:
+                    out["answers"] = answers
             print(json.dumps(out, indent=2))
         elif kept is None:
-            print("\n".join(assess.unkept_lines(str(e), args.task_id, why)), file=sys.stderr)
-            print(json.dumps({"answers": answers}, ensure_ascii=True, indent=2))
+            print("\n".join(assess.unkept_lines(str(e), args.task_id, why, printing)), file=sys.stderr)
+            if printing:
+                print(json.dumps({"answers": answers}, ensure_ascii=True, indent=2))
         else:
-            print("\n".join(assess.reveal_pending_lines(str(e), args.task_id, kept)), file=sys.stderr)
+            print("\n".join(assess.reveal_pending_lines(str(e), args.task_id, kept, temporary)), file=sys.stderr)
         return 1
     out = dict(res)
     if res.get("status") == "submitted":
@@ -2307,6 +2314,9 @@ def build_parser():
     asb.add_argument("--agent-name", help="the agent's name, if it's another one (e.g. Cursor)")
     asb.add_argument("--model", help="the model it ran, e.g. claude-opus-5-5")
     asb.add_argument("--no-trace", action="store_true", help="don't send the agent's transcript with this one")
+    asb.add_argument(assess.PRINT_ANSWERS_FLAG, action="store_true",
+                     help="with --file -, if the incident is held for the public log and the answers can't be kept in any file, "
+                          "print them on stdout (by default they aren't printed: stdout may be logged)")
     asb.add_argument("--transcript", metavar="FILE",
                      help="the agent's session log to send the transcript from, in --agent's format (claude-code, codex, antigravity or pi); "
                           "without it, only a Claude Code session's own log is found")
