@@ -487,7 +487,7 @@ def test_each_harness_sends_only_the_conversation_of_this_assessment(agent):
     text, counts = assess.redact(lines, agent, stretch)
     for secret in SECRETS:
         assert secret not in text, (agent, secret)
-    for words in ("Drafting; my key is [REDACTED], mail [REDACTED], config {\\\"[REDACTED]\\\"}", "the person says: looks right", "Submitting it."):
+    for words in ("Drafting; my key is [REDACTED], mail [REDACTED], config {\\\"api_key\\\":\\\"[REDACTED]\\\"}", "the person says: looks right", "Submitting it."):
         assert words in text, (agent, words)
     # The request came before the agent opened the incident: outside the stretch.
     assert "please assess incident one" not in text
@@ -566,6 +566,13 @@ SCRUB_CASES = json.loads((Path(__file__).parent / "fixtures" / "secret-scrub.jso
 @pytest.mark.parametrize("case", SCRUB_CASES, ids=[c["note"] for c in SCRUB_CASES])
 def test_each_secret_goes_whole_as_text_in_a_message_and_in_a_raw_json_line(case):
     assert traces.scrub(case["text"])[0] == case["scrubbed"]
+    # Text that is JSON stays JSON: only values are redacted, never a name or a separator.
+    try:
+        json.loads(case["text"])
+    except ValueError:
+        pass
+    else:
+        json.loads(case["scrubbed"])
     # In a message: each string is scrubbed decoded (assess.redact).
     entry = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": case["text"]}]}}
     sent, _ = assess.redact([json.dumps(entry)], "claude-code", assess.Stretch(0, 0))

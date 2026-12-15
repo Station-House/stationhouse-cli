@@ -33,10 +33,10 @@ DROP_KEYS = {"toolUseResult", "snapshot", "file", "originalFile", "structuredPat
 # cli/tests/fixtures/secret-scrub.json holds the cases both are tested on.
 KEY_VALUE = (
     r"""\b[A-Za-z_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Za-z_]*(?:\\*["'])?\s*[:=]\s*"""
-    r"""(?:(\\+)"(?:(?!\1")(?:\\+[^\\\n]|[^"\\\n]))+"""
-    r"""|"(?!\s*(?:[,:]\s*"|[}\]]))(?:\\[^\n]|[^"\\\n])+"""
-    r"""|'(?!"\s*[,:}\]])(?:\\+'|\\[^\n]|[^'\\\n])+"""
-    r"""|(?:\\[^"'\n]|[^\s"'\\,}]){8,})"""
+    r"""(?:(\\+)"(?P<v1>(?:(?!\1")(?:\\+[^\\\n]|[^"\\\n]))+)"""
+    r"""|"(?!\s*(?:[,:]\s*"|[}\]]))(?P<v2>(?:\\[^\n]|[^"\\\n])+)"""
+    r"""|'(?!"\s*[,:}\]])(?P<v3>(?:\\+'|\\[^\n]|[^'\\\n])+)"""
+    r"""|(?P<v4>(?:\\[^"'\n]|[^\s"'\\,}]){8,}))"""
 )
 
 SECRET_PATTERNS = [
@@ -64,23 +64,33 @@ SECRET_PATTERNS = [
     re.compile(KEY_VALUE, re.I),
     # Long hex strings (signatures, digests and keys printed as hex, e.g. a URL's sig=; also catches
     # commitment hashes and salts quoted in the conversation, which is harmless).
-    re.compile(r"\b[0-9A-Fa-f]{32,}\b"),
+    re.compile(r"\b(?=[0-9]*[A-Fa-f])[0-9A-Fa-f]{32,}\b"),
     # Long random-looking strings (keys printed with no recognisable prefix, e.g. by a keychain lookup).
     re.compile(r"\b(?=[A-Za-z0-9_+/=-]{32,}\b)(?=\S*[A-Z])(?=\S*[a-z])(?=\S*\d)[A-Za-z0-9_+/=-]{32,}\b"),
 ]
 
 
+def _value_span(m: re.Match) -> tuple[int, int]:
+    """A key=value match's value alone (its first matched group named v…), else the whole match."""
+    for name in m.re.groupindex:
+        if name.startswith("v") and m.group(name) is not None:
+            return m.span(name)
+    return m.span()
+
+
 def scrub(text: str) -> tuple[str, int]:
     """Every pattern is matched against the text as given, and the union of what they match is
-    redacted (a pattern's group v alone when it has one), overlapping or touching spans as one
+    redacted (a key=value pattern's value group alone), overlapping or touching spans as one
     [REDACTED]. So no pattern's reading of a value can hide another pattern's match
     (src/lib/design-traces.ts does the same). The count is the spans."""
     spans = sorted(
-        m.span("v") if "v" in pattern.groupindex else m.span()
+        _value_span(m)
         for pattern in SECRET_PATTERNS
         for m in pattern.finditer(text)
         if m.end() > m.start()
     )
+    # A value already redacted (a second pass over scrubbed text) is neither taken again nor counted.
+    spans = [(start, end) for start, end in spans if text[start:end] != "[REDACTED]"]
     merged: list[list[int]] = []
     for start, end in spans:
         if merged and start <= merged[-1][1]:
