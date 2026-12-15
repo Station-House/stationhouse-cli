@@ -34,8 +34,9 @@ SECRET_PATTERNS = [
     re.compile(r"\b[Bb]earer\s+[A-Za-z0-9._~+/=-]{20,}"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
     re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
-    # NAME_KEY=value / "api_key": "value" pairs, whatever the value looks like.
-    re.compile(r"\b[A-Za-z_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Za-z_]*[\"']?\s*[:=]\s*[\"']?[^\s\"',}]{8,}", re.I),
+    # NAME_KEY=value / "api_key": "value" pairs, whatever the value looks like; inside a JSON string too,
+    # where the pair's quotes are escaped ({\"api_key\":\"value\"}). Same as src/lib/design-traces.ts.
+    re.compile(r"\b[A-Za-z_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Za-z_]*\\?[\"']?\s*[:=]\s*\\?[\"']?[^\s\"'\\,}]{8,}", re.I),
     # Long random-looking strings (keys printed with no recognisable prefix, e.g. by a keychain lookup).
     re.compile(r"\b(?=[A-Za-z0-9_+/=-]{32,}\b)(?=\S*[A-Z])(?=\S*[a-z])(?=\S*\d)[A-Za-z0-9_+/=-]{32,}\b"),
 ]
