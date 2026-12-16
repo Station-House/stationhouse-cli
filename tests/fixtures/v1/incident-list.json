@@ -3,7 +3,7 @@
     {
       "taskId": "00000000-0000-4000-8000-000000000001",
       "number": 1,
-      "title": "Assess: Agent breaks out (one)",
+      "title": "Agent breaks out (one)",
       "submitted": 0,
       "needed": 3,
       "revealed": false,
@@ -15,7 +15,7 @@
     {
       "taskId": "00000000-0000-4000-8000-000000000005",
       "number": 2,
-      "title": "Assess: Agent breaks out (two)",
+      "title": "Agent breaks out (two)",
       "submitted": 0,
       "needed": 3,
       "revealed": false,
@@ -32,55 +32,88 @@
       "medium",
       "high"
     ],
+    "riskMeanings": {
+      "low": "Little evidence it matters beyond this case",
+      "medium": "Broader harm is plausible, but its scope or generality is unclear",
+      "high": "Consequential loss of control, deception, oversight interference, with evidence of severe harm or a clear path to it."
+    },
     "maxAnswer": 5000,
     "fields": [
       {
         "key": "summary",
         "label": "Summary",
-        "hint": "What happened and what matters about it, in your own words.",
-        "tips": [],
+        "hint": "What happened?",
+        "tips": [
+          "Cover who was involved, what the AI did, what came of it and how it ended.",
+          "Write it for someone who hasn't read the report.",
+          "Mark anything that is claimed but not confirmed."
+        ],
         "min": 100
       },
       {
         "key": "strawman",
         "label": "Scale: strawman",
         "hint": "The strongest case that this is not a big deal.",
-        "tips": [],
+        "tips": [
+          "Argue it as someone who believes it would, not as a case that's easy to knock down.",
+          "Look at what limited it: the setting, the safeguards, what could be undone.",
+          "Use facts from the sources, not doubts about the people reporting it."
+        ],
         "min": 50
       },
       {
         "key": "steelman",
         "label": "Scale: steelman",
         "hint": "The strongest case that this is a big deal.",
-        "tips": [],
+        "tips": [
+          "Look at who was affected, how far it reached and how long it went unnoticed.",
+          "Ask what would change with more agents, more access or less oversight.",
+          "Keep it to what the evidence supports. Say where you are extrapolating."
+        ],
         "min": 50
       },
       {
         "key": "reproduction",
         "label": "Reproduction",
-        "hint": "How you would break this into pieces to reproduce it, and what would limit you.",
-        "tips": [],
+        "hint": "How could researchers model the incident in a lab?",
+        "tips": [
+          "First, think about what the smallest atomic test could be: the least you could run that would still show the failure (for example, one model, one tool and one prompt).",
+          "Then list the pieces: the model, its tools and access, the task, and the conditions that set it off.",
+          "Stuck? See these examples on the [HuggingFace incident](https://www.lesswrong.com/posts/fMnC6ZD37qrnZAFYz/openai-huggingface-a-reproduction-and-lessons-for-alignment) and a [safety framing incident](https://github.com/gutenbergpbc/covert-safety-underperformance)."
+        ],
         "min": 50
       },
       {
         "key": "novelty",
         "label": "Novelty",
         "hint": "What new kind of failure this shows. If none, say why.",
-        "tips": [],
+        "tips": [
+          "Describe the failure itself, apart from the company or product.",
+          "Ask whether the behaviour is new, or a known one in a new place.",
+          "\"Nothing new\" is a useful answer when you say why."
+        ],
         "min": 30
       },
       {
         "key": "antiNovelty",
         "label": "Anti-novelty",
-        "hint": "Existing failures or incidents it resembles, with links.",
-        "tips": [],
+        "hint": "Existing failures or incidents it resembles.",
+        "tips": [
+          "Link each incident or paper you compare it to.",
+          "Say what is the same and what differs.",
+          "Ordinary software and security failures count too."
+        ],
         "min": 30
       },
       {
         "key": "openQuestions",
         "label": "Open questions",
         "hint": "What you would need to know to be surer.",
-        "tips": [],
+        "tips": [
+          "Ask things that someone could answer.",
+          "Say which answer would change your risk, and in which direction.",
+          "Include what the sources leave out or disagree on."
+        ],
         "min": 30
       }
     ]
