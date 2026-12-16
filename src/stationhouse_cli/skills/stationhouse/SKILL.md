@@ -190,7 +190,8 @@ assessment goes in under their name and GitHub account, it's final, and what we 
 `assess show <n> --json`). Always pass `--json` to `next` and `show`, and run each `assess` command on
 its own (not with `&&`, `;` or `|`, not inside a script). The answer's `incident` is the card: its
 `title`, `url`, `body` (Markdown: what happened, the lab, when, and the primary sources) and `form`
-(each answer's `label`, `hint` and `min` length; `risk` is low, medium or high). `next` holds it for
+(each answer's `label`, `hint` and `min` length; `risk` is low, medium or high, and `riskMeanings` is the
+rubric for each: show all three, as they are, when you ask for it). `next` holds it for
 them a while, so others are given other incidents first.
 
 When the answer has an `invitation`, **your first words about the incident are its `text`, its `url`

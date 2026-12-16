@@ -76,8 +76,8 @@ def test_list_shows_each_incident_and_what_stops_you(incidents, capsys):
     code, out, _ = run(capsys, "assess", "list")
     assert code == 0
     assert "2 incidents, 2 you can assess:" in out
-    assert "#1  Assess: Agent breaks out (one)  (0/3)" in out
-    assert "#2  Assess: Agent breaks out (two)  (0/3)" in out
+    assert "#1  Agent breaks out (one)  (0/3)" in out
+    assert "#2  Agent breaks out (two)  (0/3)" in out
 
 
 def test_list_json_is_the_platforms_answer(incidents, capsys):
@@ -88,7 +88,7 @@ def test_list_json_is_the_platforms_answer(incidents, capsys):
 def test_next_prints_the_card_with_its_sources_and_the_hold(incidents, capsys):
     code, out, _ = run(capsys, "assess", "next")
     assert code == 0
-    assert "\n#1  Assess: Agent breaks out (one)\nhttp://localhost/incident-assessments/tasks/1\n" in out
+    assert "\n#1  Agent breaks out (one)\nhttp://localhost/incident-assessments/tasks/1\n" in out
     assert "## Sources" in out and "https://lab.example/one" in out
     assert "0 of 3 assessments in. Nobody reads any until all are." in out
     assert "stationhouse assess submit 1 --file answers.json" in out
@@ -104,7 +104,7 @@ def test_next_says_when_nothing_waits(incidents, capsys):
 
 def test_show_takes_the_number(incidents, capsys):
     code, out, _ = run(capsys, "assess", "show", "2")
-    assert code == 0 and "\n#2  Assess: Agent breaks out (two)\n" in out
+    assert code == 0 and "\n#2  Agent breaks out (two)\n" in out
     assert incidents.calls[-1]["path"] == f"{BASE}/2"
 
 
@@ -144,7 +144,7 @@ def test_template_is_json_to_fill_in_with_each_hint(incidents, capsys):
     assert code == 0
     assert list(skeleton) == ["risk", "summary", "strawman", "steelman", "reproduction", "novelty", "antiNovelty", "openQuestions"]
     assert skeleton["risk"] == "<one of: low, medium, high>"
-    assert skeleton["summary"] == "<Summary: What happened and what matters about it, in your own words. At least 100 characters.>"
+    assert skeleton["summary"] == "<Summary: What happened? At least 100 characters.>"
 
 
 def test_template_json_carries_each_fields_tips_from_the_platform(incidents, capsys):
@@ -520,10 +520,10 @@ OTHER = "00000000-0000-4000-8000-000000000005"
 SHOW = f"stationhouse assess show {TASK}"
 SUBMIT_CMD = "stationhouse assess submit 1 --file answers.json"
 LIST_OUT = json.dumps({"incidents": [{"taskId": TASK, "number": 1}, {"taskId": OTHER, "number": 2}]})
-CARD = f"#1  Assess: Agent breaks out\nhttp://localhost/incident-assessments/tasks/1\n\nWhat happened: CARD-TEXT"
-CARD_JSON = json.dumps({"incident": {"taskId": TASK, "number": 1, "title": "Assess: Agent breaks out", "body": "CARD-TEXT"}, "holdMinutes": 120}, indent=2)
+CARD = f"#1  Agent breaks out\nhttp://localhost/incident-assessments/tasks/1\n\nWhat happened: CARD-TEXT"
+CARD_JSON = json.dumps({"incident": {"taskId": TASK, "number": 1, "title": "Agent breaks out", "body": "CARD-TEXT"}, "holdMinutes": 120}, indent=2)
 # Incident 2's card, whose body cites "#1" (an issue), at the start of a line too.
-OTHER_CARD = f"#2  Assess: Other\nhttp://localhost/incident-assessments/tasks/2\n\nSee #1 upstream.\n#1 was the first report."
+OTHER_CARD = f"#2  Other\nhttp://localhost/incident-assessments/tasks/2\n\nSee #1 upstream.\n#1 was the first report."
 OTHER_JSON = json.dumps({"incident": {"taskId": OTHER, "number": 2, "body": "See #1 and taskId " + TASK}}, indent=2)
 # A file the agent writes that holds `assess` commands: never a marker, whatever it says.
 DRAFT = "FILE-CONTENTS\nstationhouse assess submit 2 --file b.json\nstationhouse assess show 1"
