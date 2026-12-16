@@ -189,15 +189,18 @@ assessment goes in under their name and GitHub account, it's final, and what we 
 `stationhouse assess next --json` picks an incident for them (or `assess list --json`, then
 `assess show <n> --json`). Always pass `--json` to `next` and `show`, and run each `assess` command on
 its own (not with `&&`, `;` or `|`, not inside a script). The answer's `incident` is the card: its
-`title`, `url`, `body` (Markdown: what happened, the lab, when, and the primary sources) and `form`
-(each answer's `label`, `hint` and `min` length; `risk` is low, medium or high, and `riskMeanings` is the
-rubric for each: show all three, as they are, when you ask for it). `next` holds it for
-them a while, so others are given other incidents first.
+`title`, `url`, `body` (Markdown: what happened, the lab, when, and the primary sources) and `form`:
+each answer's `label`, `hint`, `tips` and `min` length; `risk`, which is low, medium or high, with
+`riskMeanings` (the rubric for each) and `riskTips`; and `guide`, what the site's form opens with (a
+video, and tips as `lead` and `text`). `next` holds it for them a while, so others are given other
+incidents first.
 
 When the answer has an `invitation`, **your first words about the incident are its `text`, its `url`
 and its `orHere`, as they are.** The site's form, on the incident's own page, is where we'd most like
 assessments written. If they choose the site, give them the link (open it in their browser only if
-they ask) and stop. Carry on here only if they'd rather stay.
+they ask) and stop. Carry on here only if they'd rather stay. If they do, show the `guide` before the
+first question: the video's title, length and `url` (suggest they watch it first), then each tip as
+**`lead`**: `text`, as they are.
 
 ### 2. Their words, not yours
 
@@ -205,16 +208,18 @@ You may know this incident, or ones like it, from your training, and you have le
 Either would make the assessment partly yours. So:
 
 - **Don't write any of it.** Don't draft, suggest, rephrase, expand, summarise or translate an answer,
-  and don't propose a risk. Don't offer arguments for the strawman or the steelman, reproduction steps,
-  what's novel, similar incidents or open questions, not even "for instance".
+  and don't propose a risk. Don't offer your own arguments for the strawman or the steelman,
+  reproduction steps, what's novel or open questions, not even "for instance". Finding sources they
+  ask for is research, not writing (step 4).
 - **Ask with the form's words.** Ask for each answer with its `label` and `hint`, as they are, and add
   nothing that leans one way. Its `tips`, when it has any, are the site's own guidance for that
-  answer: show them as they are, under the hint, and don't add tips or examples of your own. If they ask what you think, say you're staying out of it so the
-  assessment stays theirs, and offer to show them a source instead.
+  answer: show them as they are, under the hint, and don't add tips or examples of your own. For the
+  risk, show the three `riskMeanings` and the `riskTips`. If they ask what you think, say you're
+  staying out of it so the assessment stays theirs, and offer to look something up with them instead.
 - **Take it down as they say it.** Put their answer in the file as they gave it. Change only what they
   ask you to (a typo, a word). Don't fix grammar, reorder, merge or trim unless they ask.
-- **Nothing from outside.** Don't bring in what you know or remember about the incident. To help them
-  read a source, open it and quote the passage, saying where it is, and leave the conclusion to them.
+- **Sources, not memory.** Don't bring in what you know or remember about the incident: it may be
+  wrong, or someone else's take. Anything you bring them comes from a source they can open (step 4).
 - **Short answers.** If an answer is under its `min`, say how many characters it has and needs, and ask
   whether they want to add to it. Never pad it.
 - They can write any answer in their own editor instead: tell them the answers file's path.
@@ -222,9 +227,9 @@ Either would make the assessment partly yours. So:
 ### 3. Show it cleanly
 
 Keep the session the same from agent to agent. Use plain Markdown, and Unicode in code blocks, no
-wider than 80 columns, with no colour codes. Show only the card and the contributor's own words: no
-diagrams, timelines, tables or summaries of the incident of your own making, since those are your
-reading of it.
+wider than 80 columns, with no colour codes. Show the card, the form's own guidance, what sources
+say (quoted, with links) and the contributor's own words: no diagrams, timelines, tables or summaries
+of the incident of your own making, since those are your reading of it.
 
 - **The invitation** (step 1), then **the card**: a header block, then its `body` as Markdown, as it is.
 
@@ -264,12 +269,23 @@ reading of it.
 - **After submitting**: the count (`2 of 3 in`), the assessment's id and its commitment, and when the
   three will appear.
 
-### 4. Blinding etiquette
+### 4. Research with them, blind only to the other assessments
 
-Work only from the card and the primary sources it links. Do not open swarms.wiki or
-swarmincidents.com pages for that incident, don't search for its severity or rating, and don't look for
-other people's assessments of it, or discuss it, before it's revealed. Say so if a source you're
-reading turns out to rate it.
+**The blind:** until the incident is revealed, don't look for, open or discuss anyone else's
+assessment of it, whether on Station House or anywhere else, and don't share the contributor's. If a
+page you're reading turns out to hold one, stop, and say so.
+
+Everything else is open to them, and you can help: Gutenberg wants assessors to use the primary
+sources and AI tools. When they ask (you can offer), search, open and read with them: the card's
+sources and the material behind them, other reports of the incident, earlier incidents and papers it
+resembles, the model, tools or setup involved, and what they need to plan a small test or a
+reproduction. Bring back what you find as links, each with the passage that matters quoted and where
+it is. Then leave it to them: don't say which side a finding supports, what risk it points to, or how
+it should go in an answer.
+
+The incident's own swarms.wiki page is a secondary source: open it if they ask. Its harm level is how
+much damage was done; the risk asked for here is what the incident shows could happen. Say so if it
+comes up.
 
 ### 5. Submit
 

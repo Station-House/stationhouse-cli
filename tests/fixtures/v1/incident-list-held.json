@@ -25,6 +25,44 @@
       "medium": "Broader harm is plausible, but its scope or generality is unclear",
       "high": "Consequential loss of control, deception, oversight interference, with evidence of severe harm or a clear path to it."
     },
+    "riskTips": [
+      "Reread your two scale answers first. Which one holds up better?",
+      "Rate the incident, not how well it was reported or how much attention it got.",
+      "If you are between two, choose the one you could defend and put the doubt in Open questions."
+    ],
+    "guide": {
+      "video": {
+        "title": "How to assess an incident",
+        "length": "2:03",
+        "url": "https://pub-66f21e6f18f04eefa1b2858b873889ea.r2.dev/project-media/incident-assessments/assess.mp4"
+      },
+      "tips": [
+        {
+          "lead": "Open the primary sources",
+          "text": "The report is a starting point. Note who says what: a lab, the people affected and an outside researcher can each see a different part."
+        },
+        {
+          "lead": "Make up your own mind",
+          "text": "Posts about an incident can sway you quickly. Don't look up anyone else's rating, or discuss it, until all the assessments are in."
+        },
+        {
+          "lead": "Check what's familiar first",
+          "text": "Whether it resembles earlier incidents is the easiest place to start. An AI assistant can help you search; open what it finds."
+        },
+        {
+          "lead": "Write down both sides",
+          "text": "One says why this is scary, the other why it isn't. Your view may swing back and forth, so argue both before you pick a risk."
+        },
+        {
+          "lead": "Separate what happened from what could have",
+          "text": "Engage in simulating the hypotheticals."
+        },
+        {
+          "lead": "Plan a replication with what you have",
+          "text": "No access to the internal model? A similar public one, prompted to behave the same way, may be good enough."
+        }
+      ]
+    },
     "maxAnswer": 5000,
     "fields": [
       {

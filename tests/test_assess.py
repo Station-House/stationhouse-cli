@@ -151,6 +151,10 @@ def test_template_json_carries_each_fields_tips_from_the_platform(incidents, cap
     form = json.loads(run(capsys, "assess", "template", "--json")[1])["form"]
     assert form == fixture("incident-list")["form"]
     assert all(isinstance(f["tips"], list) for f in form["fields"])
+    # The risk's tips and the site's opening guide come too, for the skill to show as they are.
+    assert form["riskTips"] and all(isinstance(t, str) for t in form["riskTips"])
+    assert form["guide"]["video"]["url"].startswith("https://") and form["guide"]["video"]["title"]
+    assert form["guide"]["tips"] and all(set(t) == {"lead", "text"} for t in form["guide"]["tips"])
 
 
 def test_submit_refuses_the_template_unfilled_before_sending_anything(incidents, capsys, tmp_path):
