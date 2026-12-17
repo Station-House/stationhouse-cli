@@ -10,6 +10,7 @@
       "revealedAt": null,
       "revealPending": true,
       "mine": false,
+      "started": false,
       "blocked": "reveal-pending"
     }
   ],
