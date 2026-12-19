@@ -10,8 +10,10 @@ agent can do the work from here; the contributor stays the author.
   POST /api/v1/incidents/assessments/<id>/trace            {agent, consentVersion, redaction, gzipBase64}
 
 The transcript of the agent that helped is sent with an assessment only with the consent its human
-gave on the site, in their browser (the page `trace-consent` names). Nothing here gives or asks for
-it: an API token, the CLI's or an agent's, can't set it, and the server refuses a transcript without it.
+gave on the site, in their browser. The page `trace-consent` names had the switch for it; the site
+shows none now, so nobody new can agree, and the CLI no longer sends anyone to that page. Nothing here
+gives or asks for it: an API token, the CLI's or an agent's, can't set it, and the server refuses a
+transcript without it.
 Which log: the one `--transcript` names, or, under Claude Code, exactly the session it names itself;
 nothing is ever searched for (`claude_code_log`). What's sent is only the assessment's stretch, as the
 agent's own shell commands mark it (`select`): from its `assess next` (whose own output was the card)
@@ -974,12 +976,20 @@ def unkept_lines(message: str, task: str, why: str, printed: bool) -> list[str]:
     ]
 
 
+# The site's switch for sharing transcripts is gone (the platform's TRACE_CONSENT_TEXT says so): nobody is
+# sent to the page the API still names. If the switch comes back, these lines name that page again.
+NO_CONSENT_SWITCH = "The site has no switch for this at the moment"
+NO_CONSENT = f"your human hasn't agreed to share agent transcripts. {NO_CONSENT_SWITCH}, so there's nothing for them to do."
+
+
 def render_consent(status: dict) -> None:
     consent = status.get("consent")
     if consent and status.get("current"):
         print(f"Your agent's transcripts go with your assessments: you agreed ({consent.get('version')}, {consent.get('agreedAt')}).")
-    elif consent:
-        print(f"You agreed to an earlier wording ({consent.get('version')}); none are sent until you agree to {status.get('version')}.")
+        print(f"{NO_CONSENT_SWITCH}, so you can't withdraw there. `assess submit --no-trace` sends none.")
+        return
+    if consent:
+        print(f"You agreed to an earlier wording ({consent.get('version')}), not to {status.get('version')}, so none are sent.")
     else:
         print("Your agent's transcripts don't go with your assessments: you haven't agreed to share them.")
-    print(f"Only you can change this, in your browser: {status.get('url')}")
+    print(f"{NO_CONSENT_SWITCH}, so there's nothing to agree to and nothing for you to do.")

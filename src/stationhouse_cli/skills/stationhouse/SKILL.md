@@ -298,10 +298,12 @@ open the incident again first (`assess show <n> --json`). If all three were in a
 the incident as their comment instead, and isn't counted. Say so.
 
 Their agent's transcript goes with the assessment only if **the contributor** agreed, on the site, in
-their browser (`stationhouse assess consent` prints whether they have, and the page). **You never give
-that consent, and can't**: don't open that page for them, click it, or try to set it any other way. If
-`submit` says the transcript wasn't attached for want of consent, pass on the page it names and say
-it's optional; the assessment is in either way. What's sent is only the stretch from your `assess next`
+their browser (`stationhouse assess consent` prints whether they have). The site has no switch for it
+at the moment, so nobody new can agree: don't send the contributor to a page for it, and don't look
+for one. **You never give that consent, and can't**: don't try to set it any way. If `submit` says the
+transcript wasn't attached for want of consent, say that there's nothing for them to do; the
+assessment is in either way. For a contributor who agreed earlier, a transcript is still sent
+(`--no-trace` on `assess submit` sends none). What's sent is only the stretch from your `assess next`
 or `assess show` of that incident to its `assess submit` (run both yourself, as shell commands, in this
 session), and of it only what you and the contributor wrote to each other: no tool calls or their
 output. Under Claude Code your session's log is found by itself; under Codex, Antigravity or pi, it's

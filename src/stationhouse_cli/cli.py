@@ -1638,15 +1638,14 @@ def cmd_assess_template(args):
 
 
 def cmd_assess_consent(args):
-    # Read-only: the human gives or withdraws consent on the site, in their browser, never from here.
+    # Read-only: consent is the human's to give on the site, in their browser, never from here (the site has no switch now).
     _emit(args, assess.consent_status(), assess.render_consent)
 
 
-def _no_trace(why: str, url: str | None = None) -> dict:
+def _no_trace(why: str) -> dict:
     """The one line a transcript that wasn't attached gets, on stderr: the assessment is in regardless."""
-    line = f"Assessment submitted, transcript not attached: {why}"
-    print(line + (f" Your human can agree, in their browser: {url}" if url else ""), file=sys.stderr)
-    return {"sent": False, "reason": why, **({"consentUrl": url} if url else {})}
+    print(f"Assessment submitted, transcript not attached: {why}", file=sys.stderr)
+    return {"sent": False, "reason": why}
 
 
 def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
@@ -1667,7 +1666,7 @@ def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
         status = assess.consent_status()
         consent = status.get("consent") or {}
         if not status.get("current") or not consent.get("version"):
-            return _no_trace("your human hasn't agreed to share agent transcripts (only they can, on the site).", status.get("url"))
+            return _no_trace(assess.NO_CONSENT)
         if agent not in assess.TRACE_AGENTS and args.transcript:
             return _no_trace(f"--transcript needs --agent {'|'.join(assess.TRACE_AGENTS)}, the log's format.")
         if agent not in assess.TRACE_AGENTS:
@@ -1694,8 +1693,10 @@ def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
         incident = assess.Incident(task_id, number)
         trace = assess.send_trace(assessment_id, incident, agent, log, consent["version"])
         if not trace["sent"]:
-            out = _no_trace(f"{trace['reason'].rstrip('.')}.", trace.get("consentUrl") if trace.get("code") == "traceConsentRequired" else None)
-            return {**trace, **out}
+            # The server's own refusal says "you can agree on the site": not while the site has no switch.
+            refused = trace.get("code") == "traceConsentRequired"
+            out = _no_trace(assess.NO_CONSENT if refused else f"{trace['reason'].rstrip('.')}.")
+            return {**{k: v for k, v in trace.items() if k != "consentUrl"}, **out}
         return trace
     except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001 - the assessment is in whatever happens here
         why = "interrupted." if isinstance(e, KeyboardInterrupt) else f"{str(e).rstrip('.') or type(e).__name__}."
@@ -2326,7 +2327,7 @@ def build_parser():
     asb.add_argument("--transcript", metavar="FILE",
                      help="the agent's session log to send the transcript from, in --agent's format (claude-code, codex, antigravity or pi); "
                           "without it, only a Claude Code session's own log is found")
-    add("consent", cmd_assess_consent, "whether your agent's transcripts go with your assessments, and the page where you agree (in your browser)",
+    add("consent", cmd_assess_consent, "whether your agent's transcripts go with your assessments (read-only; the site has no switch for it at the moment)",
         under=asub)
 
     act = project(add("activity", cmd_activity, "a project's updates and what happened: tasks completed, posts, milestones"))

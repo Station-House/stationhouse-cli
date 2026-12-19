@@ -229,8 +229,9 @@ or `pi` among the processes above it (up to 20, by executable name); else `none`
 claude-code` under Claude Code, its named session is still used. After a counted
 submission it prints the assessment's id and commitment first (to stderr with `--json`), then sends
 the agent's transcript only if `GET /incidents/trace-consent` says the human agreed to the current
-version: they do that on the site, in their browser (`url`), never from the CLI, which neither asks
-nor stores anything about it. Without consent, one line on stderr gives that page. `--agent none` (or
+version: that's theirs to do on the site, in their browser, never from the CLI, which neither asks
+nor stores anything about it. The site has no switch for it now (`url` is the page that had one), so
+nobody new can agree. Without consent, one line on stderr says so, and names no page. `--agent none` (or
 `other`) sends no transcript and looks for none. Which log: the one `--transcript LOG` names, read in
 `--agent`'s format (`claude-code`, `codex`, `antigravity` or `pi`; it needs one of them); else, only
 under Claude Code, exactly the session it names (`~/.claude/projects/*/<CLAUDE_CODE_SESSION_ID>.jsonl`).
