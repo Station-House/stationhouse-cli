@@ -262,6 +262,25 @@ def test_context_for_a_task_nothing_has_touched(signed_in, api, capsys):
     assert "Nobody on it yet." in out and "PRs and discussions" not in out
 
 
+def test_context_reads_a_project_management_task(signed_in, api, capsys):
+    # A project-management task's context (STA-686) carries the catalog's fields too, so this printer reads it.
+    pm = {
+        "task": {"taskId": "t-14", "id": "t-14", "number": 14, "projectId": "conspiracybench", "title": "Run the baseline",
+                 "completionCriteria": "", "state": "claimed", "url": "https://stationhouse.ai/conspiracybench/tasks/14",
+                 "body": "Run it.", "template": False, "tags": [], "dueOn": None},
+        "parent": {"taskId": "t-2", "id": "t-2", "title": "Baselines"},
+        "subtasks": [{"taskId": "t-15", "id": "t-15", "number": 15, "title": "Seed 2", "state": "open"}],
+        "people": [{"user": "Ada", "claim": {"status": "claimed", "source": "board", "released": False}, "threads": 0, "comments": 1}],
+        "threads": [], "mentions": [],
+        "owners": [{"memberId": "m-ada", "name": "Ada"}], "pullRequests": [], "comments": [],
+    }
+    api.routes[("GET", "/api/v1/projects/conspiracybench/tasks/14/context")] = (200, pm)
+    code, out, _ = run(capsys, "context", "14")
+    assert code == 0
+    assert "Run the baseline (conspiracybench/t-14)" in out and "part of: t-2  Baselines" in out and "subtask: t-15  Seed 2" in out
+    assert "Ada  (on it, 1 comment)" in out
+
+
 def test_prs_lists_what_needs_review(signed_in, api, capsys):
     api.routes[("GET", "/api/v1/projects/conspiracybench/prs")] = (200, {"project": "conspiracybench", "prs": [
         {"repo": "Station-house/ConspiracyBench", "num": 258, "title": "Add pressure turns", "author": "vivek",
