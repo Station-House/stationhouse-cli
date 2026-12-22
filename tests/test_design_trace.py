@@ -130,9 +130,25 @@ def test_a_later_review_isnt_either(claude, api):
 @pytest.mark.parametrize("finalizing", [True, False])
 def test_nothing_goes_when_another_review_came_up_in_between(claude, api, finalizing):
     end = [] if finalizing else ran(PLUGIN[1], {"sessionId": SID}, f"Design-Session: {SID}")
-    claude([*review(SID, "floor"), *review(OTHER, "OTHER"), person("one small edit to the first"), *end])
+    claude([*review(SID, "floor")[:3], *review(OTHER, "OTHER"), person("back to the first"), *end])
     assert "another design review" in design_trace.share(SESSION, finalizing=finalizing)["reason"]
     assert api.calls == []
+
+
+def test_finalizing_again_sends_nothing_said_since_the_first_time(claude, api):
+    again = [*AFTER, person("one small edit"), *ran(PLUGIN[1], {"draft_path": "D.md"})]
+    claude([*review(SID, "floor"), *again])
+    assert "first time it was finalized" in design_trace.share(SESSION, finalizing=True)["reason"]
+    assert api.calls == []
+    # Shared afterwards, it still ends where the review first did.
+    claude([*review(SID, "floor"), *AFTER, *ran(PLUGIN[1], {"draft_path": "D.md"}, f"Design-Session: {SID}")])
+    assert design_trace.share(SESSION)["sent"]
+    assert sent(api) == FLOOR
+
+
+def test_another_reviews_id_counts_right_after_a_line_break(claude, api):
+    claude([*review(SID, "floor", finalized=False)[:3], *ran("Bash", {"command": "ls"}, f"Sessions:\n{OTHER}\tother")])
+    assert "another design review" in design_trace.share(SESSION, finalizing=True)["reason"]
 
 
 def test_only_calls_count_not_what_mentions_them(claude, api):
@@ -141,6 +157,18 @@ def test_only_calls_count_not_what_mentions_them(claude, api):
             *ran("Bash", {"command": f"grep 'stationhouse design finalize' n.md; echo {SID}"}, f"Design-Session: {SID}")])
     assert design_trace.share(SESSION)["sent"]
     assert sent(api) == FLOOR
+
+
+@pytest.mark.parametrize("command, step", [
+    ("stationhouse design finalize D.md", "finalize"), ("sth --json design finalize D.md 2>&1", "finalize"),
+    ("cd x && stationhouse design start 'a && b'", "start"), (["bash", "-lc", "/usr/local/bin/stationhouse design finalize D.md"], "finalize"),
+    (["stationhouse", "design", "start", "t"], "start"),
+    ("stationhouse design finalize --help && git log -1", None), ("echo 'stationhouse design finalize D.md' && git log -1", None),
+    ("cat <<EOF\nstationhouse design finalize D.md\nEOF", None), ("git commit -m 'note; stationhouse design finalize'", None),
+    ("stationhouse design status", None), ("echo x | stationhouse design finalize", None), ("stationhouse design finalize 'unclosed", None),
+    (["bash", 3], None), (None, None)])
+def test_a_command_counts_only_when_its_run(command, step):
+    assert design_trace._command_step(command) == step
 
 
 def test_nothing_goes_when_the_log_doesnt_show_the_finalize(claude, api):
@@ -197,7 +225,7 @@ def test_another_agents_log_is_sent_only_when_its_named(claude, api, monkeypatch
                 {"type": "function_call", "call_id": "c1", "name": "stationhouse__design_start", "arguments": "{}"},
                 {"type": "function_call_output", "call_id": "c1", "output": SID},
                 *({"type": "message", "role": "user", "content": [{"type": "input_text", "text": t}]} for t in said),
-                {"type": "local_shell_call", "call_id": "c2", "action": {"command": ["stationhouse", "design", "finalize", "D.md"]}},
+                {"type": "local_shell_call", "call_id": "c2", "action": {"command": ["bash", "-lc", "stationhouse design finalize D.md"]}},
                 {"type": "local_shell_call_output", "call_id": "c2", "output": f"Design-Session: {SID}"},
                 {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "AFTER"}]}])]))
 
@@ -218,7 +246,7 @@ def test_a_refused_upload_is_a_reason_not_a_failure(claude, api):
 @pytest.mark.parametrize("flags, sent", [([], 1), (["--no-trace"], 0)])
 def test_design_finalize_shares_it_unless_told_not_to(claude, api, tmp_path, capsys, monkeypatch, flags, sent):
     monkeypatch.chdir(tmp_path)
-    claude(review(SID, "floor"))
+    claude(review(SID, "floor", finalized=False))
     (tmp_path / "D.md").write_text("# Claim\nx\n")
     api.routes[("POST", f"/api/v1/design/sessions/{SID}/finalize")] = (200, {"marker": f"Design-Session: {SID}", "session": SESSION, "verdict": None})
     assert cli.main(["design", "finalize", "D.md", "--session", SID, *flags]) in (0, None)

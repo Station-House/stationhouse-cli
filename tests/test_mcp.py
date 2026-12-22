@@ -187,3 +187,19 @@ def test_round_ones_form_gives_the_transcript_notice_itself(wizard_api, design_f
         wizard_api.routes[path] = (200, {"session": {**SESSION, "transcriptSharing": sharing}, "round": {**ROUND, "n": n}})
         call("design_submit_round", {"draft_path": str(design_file), "session_id": SID}, elicit)
     assert [design_trace.TRACE_NOTICE in message for message in seen] == [True, False, False]
+
+
+def test_every_result_names_its_review(wizard_api, design_file):
+    # So a transcript of another review, in the same session, can tell this one came up in it.
+    replies = [types.ElicitResult(action="accept", content={q["id"]: GOOD for q in QUESTIONS}), types.ElicitResult(action="decline"),
+               *[types.ElicitResult(action="accept", content={q["id"]: "short" for q in QUESTIONS})] * 3]
+
+    async def elicit(_ctx, _params):
+        return replies.pop(0)
+
+    args = {"draft_path": str(design_file), "session_id": SID}
+    outs = [call("design_submit_round", args, elicit)[1] for _ in range(3)] + [call("design_submit_round", args)[1]]
+    wizard_api.routes[("POST", f"/api/v1/design/sessions/{SID}/rounds")] = (409, {"error": "Unchanged.", "code": "unchanged"})
+    wizard_api.routes[("POST", f"/api/v1/design/sessions/{SID}/finalize")] = (409, {"error": "Too much.", "code": "changedTooMuch"})
+    outs += [call("design_submit_round", args)[1], call("design_finalize", args)[1]]
+    assert [out["sessionId"] for out in outs] == [SID] * 6 and replies == []

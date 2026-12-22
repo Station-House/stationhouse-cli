@@ -227,13 +227,14 @@ def build_server():
                                    wizard.format_check(text), no_change_reason, sent)
         except ApiError as e:
             if e.body.get("code") == "unchanged":
-                return {"status": "unchanged", "instructions": str(e) + " Ask the contributor what they want to change "
+                return {"sessionId": session_id, "status": "unchanged", "instructions": str(e) + " Ask the contributor what they want to change "
                         "given their answers; only if they say it should stay as it is, call again with no_change_reason "
                         "set to their reason, in their words."}
             raise
         round_, session = res["round"], res["session"]
         read = {"filesRead": wizard.files_summary(sent)} if sent else {}
-        no_form = {"round": round_, "answerUrl": session["answerUrl"], "instructions": STOP,
+        # Every result names its review, so a transcript of another one can tell this came up in it (design_trace.review_stretch).
+        no_form = {"sessionId": session_id, "round": round_, "answerUrl": session["answerUrl"], "instructions": STOP,
                    "questions": wizard.describe_round(round_), **read}
         caps = ctx.client_capabilities
         if not (caps and caps.elicitation):
@@ -247,7 +248,7 @@ def build_server():
                 # A connection that can't carry a server request (the 2026 stateless protocol): the link it is.
                 return no_form
             if result.action != "accept" or result.data is None:
-                return {"round": round_["n"], "status": result.action,
+                return {"sessionId": session_id, "round": round_["n"], "status": result.action,
                         "instructions": "The contributor stopped this round. End your turn and ask them how they'd like to "
                                         f"continue. They can also answer at {session['answerUrl']}."}
             answers = result.data.model_dump()
@@ -264,6 +265,7 @@ def build_server():
                     continue
                 done = saved["session"]["roundsAnswered"] >= wizard.ROUNDS
                 return {
+                    "sessionId": session_id,
                     "round": round_["n"],
                     "questions": round_["feedback"]["questions"],
                     "blocking": round_["feedback"]["blocking"],
@@ -276,7 +278,7 @@ def build_server():
                              "design_submit_round again for the next round."),
                 }
             message = _form_message(round_, session) + "\n\nPlease expand: " + "; ".join(f"{k}: {v}" for k, v in problems.items())
-        return {"round": round_["n"], "status": "incomplete", "answerUrl": session["answerUrl"],
+        return {"sessionId": session_id, "round": round_["n"], "status": "incomplete", "answerUrl": session["answerUrl"],
                 "instructions": "The answers didn't pass three times. End your turn; the contributor can answer at the link."}
 
     @server.tool(description="The current design review: rounds asked and answered, and the contributor's answers.")
@@ -308,7 +310,7 @@ def build_server():
             res = wizard.finalize(session_id, text, _files(draft_path, cwd, include_files))
         except ApiError as e:
             if e.body.get("code") == "changedTooMuch":
-                return {"status": "changedTooMuch", "instructions": str(e) + " Tell the contributor; call design_start "
+                return {"sessionId": session_id, "status": "changedTooMuch", "instructions": str(e) + " Tell the contributor; call design_start "
                         "for the changed experiment and run its three rounds."}
             raise
         out = {"marker": res["marker"], "session": res["session"], "closingReview": res.get("verdict"),

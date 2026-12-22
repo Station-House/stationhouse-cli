@@ -30,12 +30,10 @@ TRACE_NOTICE = (
     "anything quoted or pasted in it, and the model it ran. Tool calls, tool output and attached files aren't sent, and "
     "keys, tokens and email addresses are removed where they can be recognized. Only Station House admins can read it."
 )
-SESSION_ID = re.compile(r"\bds_[A-Za-z0-9]{22}\b")
+# Read from raw JSON lines, where an escaped newline before an id is a letter: so nothing is asked of what comes before.
+SESSION_ID = re.compile(r"ds_[A-Za-z0-9]{22}(?![A-Za-z0-9])")
 # The wizard's tools as harnesses name them: the plugin's design_start, the hosted server's design.start, after any prefix.
 _TOOL = re.compile(r"(?:^|[^A-Za-z0-9])(design[._](?:start|finalize)|intent[._]status)$")
-# The CLI's command, run on its own or as one of several.
-_COMMAND = re.compile(r"(?:^|[;&|\n]\s*)(?:stationhouse|sth)\s+design\s+(start|finalize)\b")
-
 
 def notice(session: dict) -> str | None:
     """The notice for a review whose transcript will be shared, and how to turn that off; None for any other."""
@@ -59,9 +57,34 @@ def _step(name, given) -> str | None:
     if name != "Bash" and name not in assess.CODEX_SHELLS:
         return None
     args = assess._arguments(given)
-    command = args.get("command", args.get("cmd"))
-    ran = _COMMAND.search(" ".join(map(str, command)) if isinstance(command, list) else str(command or ""))
-    return ran.group(1) if ran else None
+    return _command_step(args["command"] if args.get("command") is not None else args.get("cmd"))
+
+
+def _command_step(command) -> str | None:
+    """The step a shell command runs: `stationhouse design start` or `finalize`, by itself or as one of a few
+    joined by && or ;. Read word by word, as assess.command_marker does, so a command only quoted (in a
+    heredoc, an echo, a commit message) isn't one, nor one asking for --help."""
+    if isinstance(command, list) and all(isinstance(word, str) for word in command):
+        # Codex's usual shape: ["bash", "-lc", "<the command line>"].
+        if len(command) == 3 and os.path.basename(command[0]) in ("bash", "sh", "zsh") and re.fullmatch(r"-[a-z]*c", command[1]):
+            return _command_step(command[2])
+        words = command
+    else:
+        words = assess._tokens(command) if isinstance(command, str) else None
+    runs, run = [], []
+    for word in words or []:
+        if word in ("&&", ";"):
+            runs, run = [*runs, run], []
+        else:
+            run.append(word)
+    for argv in [*runs, run]:
+        argv = assess._without_redirections(argv) or []
+        if not argv or os.path.basename(argv[0]) not in assess.PROGRAMS or {"-h", "--help", "|", "||", "&"} & set(argv):
+            continue
+        rest = [word for word in argv[1:] if word != "--json"]
+        if rest[:1] == ["design"] and rest[1:2] in (["start"], ["finalize"]):
+            return rest[1]
+    return None
 
 
 def _calls(entries: list, agent: str) -> list[_Call]:
@@ -93,10 +116,11 @@ def _calls(entries: list, agent: str) -> list[_Call]:
                     answered(line, block.get("tool_use_id"), block.get("content"))
         else:
             item = assess._codex_item(entry)
+            ident = item.get("call_id") or item.get("id")
             if item.get("type") == "local_shell_call":
-                called(line, item.get("call_id"), "local_shell", item.get("action"))
+                called(line, ident, "local_shell", item.get("action"))
             elif item.get("type") in ("function_call", "custom_tool_call"):
-                called(line, item.get("call_id"), item.get("name"), item.get("arguments", item.get("input")))
+                called(line, ident, item.get("name"), item.get("arguments") if item.get("arguments") is not None else item.get("input"))
             elif item.get("type") in ("function_call_output", "custom_tool_call_output", "local_shell_call_output"):
                 answered(line, item.get("call_id"), item.get("output"))
     return calls
@@ -107,24 +131,24 @@ def review_stretch(lines: list[str], session_id: str, agent: str, finalizing: bo
 
     - It starts at the call whose own result gave this session's id or, for a review started in another
       agent session, at the first mention of it here.
-    - It ends at the last result that says this review is finalized (its `Design-Session:` line, from a
+    - It ends at the first result that says this review is finalized (its `Design-Session:` line, from a
       finalize or, on the hosted server, the intent's status); or, `finalizing`, now: this runs inside it.
 
-    Nothing is sent (`ambiguous`) when no such end is there, or when another review comes up in between:
-    that one's conversation isn't this one's to share, whatever its owner chose."""
+    Nothing is sent (`ambiguous`) when no such end is there; when it's finalized again after a small edit,
+    since what was said after the first time may be about anything; or when another review comes up in
+    between: that one's conversation isn't this one's to share, whatever its owner chose."""
     mentions = [i for i, line in enumerate(lines) if session_id in line]
     if not mentions:
         return assess.Stretch(found=False)
     calls = _calls(assess._entries(lines), agent)
     start = next((c.line for c in calls if c.step == "start" and c.result_line == mentions[0]), mentions[0])
-    if finalizing:
-        end = len(lines) - 1
-    else:
-        marker = re.compile(rf"Design-Session: {re.escape(session_id)}\b")
-        ends = [c.result_line for c in calls if c.step != "start" and c.result is not None and marker.search(c.result)]
-        if not ends:
-            return assess.Stretch(ambiguous="the session's log doesn't show this review being finalized")
-        end = ends[-1]
+    marker = re.compile(rf"Design-Session: {re.escape(session_id)}(?![A-Za-z0-9])")
+    finalized = next((c.result_line for c in calls if c.step != "start" and c.result is not None and marker.search(c.result)), None)
+    if finalizing and finalized is not None:
+        return assess.Stretch(ambiguous="its transcript goes only up to the first time it was finalized")
+    if not finalizing and finalized is None:
+        return assess.Stretch(ambiguous="the session's log doesn't show this review being finalized")
+    end = len(lines) - 1 if finalized is None else finalized
     others = {found for line in lines[start: end + 1] for found in SESSION_ID.findall(line)} - {session_id}
     if others:
         return assess.Stretch(ambiguous="another design review came up in the middle of this one")
@@ -147,7 +171,7 @@ def _share(session: dict, agent: str | None, log: str | None, finalizing: bool) 
     if session.get("transcriptSharing") == "off":
         return {"sent": False, "reason": "sharing is turned off for this review"}
     if session.get("transcriptSharing") != "on":
-        return {"sent": False, "reason": "this review was opened before transcripts were shared"}
+        return {"sent": False, "reason": "this review was opened without the transcript notice"}
     if not session.get("finalizedAt"):
         return {"sent": False, "reason": "the review isn't finalized yet"}
     detected, own_session = assess.detect_agent(os.environ, assess.parent_process, os.getpid())
