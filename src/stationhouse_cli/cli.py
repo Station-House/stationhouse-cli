@@ -16,8 +16,8 @@ from datetime import datetime
 from importlib import resources
 from pathlib import Path
 
-from . import (__version__, activity_log, assess, chat, config, design, discussions, email_switches, explore as explore_mod, following, gate, inbox, leads, messages, pm,
-               projects, research, sessions, share as share_mod, sources, today_feed, traces, train, updates, upgrade, versioncheck, wizard, work)
+from . import (__version__, activity_log, assess, chat, config, design, design_trace, discussions, email_switches, explore as explore_mod, following, gate, inbox, leads, messages, pm,
+               projects, research, sessions, share as share_mod, sources, today_feed, train, updates, upgrade, versioncheck, wizard, work)
 from .auth import (AuthError, DeviceLoginUnavailable, WrongCodeError, current_credentials, device_login,
                    is_platform_page, login, login_with_email_code, normalize_email, request_email_code, sign_out)
 from .client import ApiError, NotFound, SignInRequired, UpgradeRequired, request, signed_in
@@ -1432,6 +1432,7 @@ def cmd_design_start(args):
     session = wizard.start(repo, branch, " ".join(args.title), project_id)
     _emit(args, {"session": session}, lambda d: print(
         f"Started design review {session['id']} for {repo}{' (' + branch + ')' if branch else ''}.\n"
+        + (f"\n{design_trace.notice(session)}\n\n" if design_trace.notice(session) else "") +
         f"Next: stationhouse design round <design file>"))
 
 
@@ -1546,6 +1547,8 @@ def cmd_design_finalize(args):
     res = wizard.finalize(_session_id(args), text, _design_files(args, root, path))
     if auto_run:
         res = {**res, "autoRun": auto_run}
+    if assess.detect_agent(os.environ, assess.parent_process, os.getpid())[0] != "none":
+        res = {**res, "transcript": {"sent": False, "reason": "--no-trace"} if args.no_trace else design_trace.share(res["session"])}
 
     def human(d):
         v = d.get("verdict")
@@ -1560,6 +1563,8 @@ def cmd_design_finalize(args):
                 print(f"  {k}: {p.get(k) or 'not stated'}")
             print()
         print(f"Finalized. Put this line in the PR description:\n{d['marker']}")
+        if d.get("transcript"):
+            print("\n" + design_trace.outcome_line(d["transcript"]))
         if wizard.auto_run_line(auto_run):
             print("\n" + wizard.auto_run_line(auto_run))
     _emit(args, res, human)
@@ -1581,22 +1586,9 @@ def cmd_design_gate(args):
 
 
 def cmd_design_attach_trace(args):
-    import sys
-    sid = _session_id(args)
-    prepared = traces.prepare(sid, Path(".").resolve(), args.file)
-    c = prepared["counts"]
-    print(f"Transcript: {prepared['path']} ({prepared['agent']})")
-    print(f"After redaction: {c.get('lines', 0)} entries; {c.get('secrets', 0)} keys/tokens/emails removed; "
-          f"{c.get('droppedFields', 0)} file-content fields dropped; {c.get('toolResultsTrimmed', 0)} tool outputs trimmed.")
-    print("\nStart of what would be sent:\n" + (traces.preview(prepared["text"]) or "(no messages)"))
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise ApiError("Attaching a transcript needs your yes in a terminal. Run this in a terminal window.")
-    if input("\nSend it to Station House (admins only can read it)? [y/N] ").strip().lower() not in ("y", "yes"):
-        print("Not sent.")
-        return 0
-    res = traces.upload(sid, prepared, "cli-tty")
-    print(f"Attached ({res['bytes']} bytes gzipped).")
-    return 0
+    shared = design_trace.share(wizard.get(_session_id(args))["session"], args.agent, args.file)
+    _emit(args, {"transcript": shared}, lambda d: print(design_trace.outcome_line(d["transcript"])))
+    return 0 if shared["sent"] else 1
 
 
 # --- incident assessments -----------------------------------------------------------------------
@@ -2294,10 +2286,13 @@ def build_parser():
     rd.add_argument("--no-files", action="store_true", help=no_files)
     wiz("answer", cmd_design_answer, "answer the waiting round yourself, in a terminal")
     wiz("status", cmd_design_status, "the review's rounds and answers")
-    wiz("finalize", cmd_design_finalize, "after round 3: record the design and get the Design-Session line for the PR",
-        path=True).add_argument("--no-files", action="store_true", help=no_files)
-    at = wiz("attach-trace", cmd_design_attach_trace, "optional: share this session's agent transcript (redacted; asks first)")
-    at.add_argument("--file", help="the transcript (default: the newest Claude Code/Codex log that mentions the session)")
+    fin = wiz("finalize", cmd_design_finalize, "after round 3: record the design and get the Design-Session line for the PR",
+              path=True)
+    fin.add_argument("--no-files", action="store_true", help=no_files)
+    fin.add_argument("--no-trace", action="store_true", help="don't share your coding agent's transcript of the review")
+    at = wiz("attach-trace", cmd_design_attach_trace, "share your coding agent's transcript of a finalized review, unless you turned that off on its page")
+    at.add_argument("--file", help="the agent's session log (default: under Claude Code, this session's own)")
+    at.add_argument("--agent", choices=assess.TRACE_AGENTS, help="the agent whose log --file is (default: the one this runs under)")
     g = add("gate", cmd_design_gate, "is this push an experiment, and was its design reviewed? (exit 2 = blocked)", under=dsub)
     g.add_argument("--repo", help="hf:owner/name or github:owner/name (default: from the git remote)")
     g.add_argument("--base", help="compare against this ref (default: origin's default branch)")

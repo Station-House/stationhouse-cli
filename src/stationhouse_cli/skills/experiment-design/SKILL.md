@@ -55,6 +55,9 @@ metric artifact, arms that differed in more than one thing, an effect smaller th
      or `--no-files`.
    - Round 1 asks for a predicted result (a value and an 80% interval): the prediction has to come
      from the contributor.
+   - **Pass on `design_start`'s `transcriptNotice`** as it is, before round 1: your transcript of the
+     review is shared when it's finalized unless they turn that off on the review's page. If they tell
+     you they'd rather not, finalize with `share_transcript: false` (`--no-trace` in the CLI).
    - After `design_finalize`, show them the closing review word for word (each stage, open
      blockers, the preregistration) and fix anything they want to before pushing.
    - If a push is blocked by the design gate, that's this step: run the wizard; don't work around it.

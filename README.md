@@ -278,9 +278,14 @@ never read, data files go as their first 20 lines, and new files outside the des
 git doesn't track yet stay out. The command prints which files went. To send the design alone, add
 `--no-files` or set `STATIONHOUSE_DESIGN_FILES=0`.
 
-**Optional:** `stationhouse design attach-trace` shares this session's agent transcript so we can study
-how experiments get designed. It shows you a redacted preview and asks first. Keys, tokens, emails
-and file contents are removed, and only Station House admins can read it.
+When you finalize, your coding agent's transcript of the review is shared with Station House, so we can
+study how experiments get designed: the messages you and the agent wrote to each other from when the
+review started until it was finalized, and the model it ran. No tool calls, tool output or attached files
+are sent, anything that looks like a key, token or email address is removed, and only Station House
+admins can read it. **To keep it private,** turn sharing off on the review's page (which also deletes one
+already shared), or finalize with `--no-trace`. Under Claude Code the session's own log is found by
+itself; for Codex, Antigravity or pi, `stationhouse design attach-trace --file <session log> --agent
+<codex|antigravity|pi>` shares it after you finalize.
 
 The gate only adds friction (`--no-verify` skips the git hook). Experiment PRs that arrive without a
 finished review are noted on the PR and on the platform.

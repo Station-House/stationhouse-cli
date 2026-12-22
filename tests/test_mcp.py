@@ -155,3 +155,20 @@ def test_there_is_no_tool_for_submitting_answers():
             return [t.name for t in (await client.list_tools()).tools]
     assert sorted(anyio.run(run)) == ["design_finalize", "design_start", "design_status", "design_submit_round",
                                       "discard_draft", "draft_message", "list_messages", "read_thread", "send_draft"]
+
+
+def test_the_agent_passes_on_the_transcript_notice_and_shares_at_finalize(wizard_api, design_file, monkeypatch):
+    from stationhouse_cli import design_trace, wizard
+    on = {**SESSION, "transcriptSharing": "on", "finalizedAt": 5}
+    monkeypatch.setattr(wizard, "project_repo", lambda _repos: {"repo": SESSION["repo"], "projectId": None})
+    wizard_api.routes[("POST", "/api/v1/design/sessions")] = (201, {"session": on})
+    _, out = call("design_start", {"title": "t", "repo": SESSION["repo"]})
+    assert design_trace.TRACE_NOTICE in out["transcriptNotice"] and "transcriptNotice" in out["next"]
+
+    shared = []
+    monkeypatch.setattr(design_trace, "share", lambda session: shared.append(session) or {"sent": True})
+    wizard_api.routes[("POST", f"/api/v1/design/sessions/{SID}/finalize")] = (200, {"marker": "m", "session": on, "verdict": None})
+    _, out = call("design_finalize", {"draft_path": str(design_file), "session_id": SID})
+    assert out["transcript"] == {"sent": True} and shared == [on]
+    _, out = call("design_finalize", {"draft_path": str(design_file), "session_id": SID, "share_transcript": False})
+    assert out["transcript"]["sent"] is False and len(shared) == 1

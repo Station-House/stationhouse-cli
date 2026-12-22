@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from stationhouse_cli import cli, gate, traces, wizard
+from stationhouse_cli import cli, gate, wizard
 
 FIXTURES = json.loads((Path(__file__).parent / "design_hash_fixtures.json").read_text(encoding="utf-8"))
 SID = "ds_" + "A" * 22
@@ -275,11 +275,6 @@ def test_gate_events_are_queued_when_the_platform_is_down_and_sent_later(signed_
     assert not gate._queue_path().exists()
 
 
-def test_design_stretch_keeps_only_the_review():
-    lines = ["unrelated work", "more unrelated", "call design_start", f"session {SID} started", "round 1", f"finalize {SID}", "later work"]
-    assert traces.design_stretch(lines, SID) == lines[2:6]
-
-
 def test_hooks_install_writes_a_pre_push_hook(repo, capsys):
     assert cli.main(["hooks", "install", "--dir", str(repo)]) == 0
     hook = repo / ".git" / "hooks" / "pre-push"
@@ -345,37 +340,6 @@ def test_answer_refuses_without_a_terminal(repo, hunt_api, capsys, monkeypatch):
     monkeypatch.chdir(repo)
     assert cli.main(["design", "answer", "--session", SID]) == 1
     assert "separate terminal" in capsys.readouterr().err
-
-
-# --- transcripts ----------------------------------------------------------------------------------
-
-def test_redact_keeps_the_conversation_and_drops_the_rest():
-    lines = [
-        json.dumps({"type": "user", "message": {"role": "user", "content": "design it; key sk-ant-api03-abcdefghijklmnopqrstuv"}}),
-        json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
-            {"type": "text", "text": "Starting design_start for " + SID},
-            {"type": "tool_use", "name": "Read", "input": {"file_path": "/x", "pad": "y" * 5000}}]}}),
-        json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": "z" * 3000}]},
-                    "toolUseResult": {"file": {"content": "SECRET FILE"}}}),
-        "not json",
-    ]
-    text, counts = traces.redact(lines)
-    assert "sk-ant" not in text and "SECRET FILE" not in text
-    assert counts["secrets"] == 1 and counts["droppedFields"] == 1 and counts["toolResultsDropped"] == 1
-    assert counts["toolInputsTrimmed"] == 1 and counts["unreadableLines"] == 1
-    assert "z" * 50 not in text, "tool output is dropped, not trimmed"
-    assert "user: design it" in traces.preview(text)
-
-
-def test_find_log_picks_the_session_that_mentions_the_review(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    work = tmp_path / "work"
-    work.mkdir()
-    logs = traces.claude_code_dir(work)
-    logs.mkdir(parents=True)
-    (logs / "a.jsonl").write_text('{"x": "nothing"}\n')
-    (logs / "b.jsonl").write_text(json.dumps({"x": SID}) + "\n")
-    assert traces.find_log(SID, work) == (logs / "b.jsonl", "claude-code")
 
 
 # --- the PR's files -------------------------------------------------------------------------------

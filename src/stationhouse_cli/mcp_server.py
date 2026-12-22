@@ -9,7 +9,7 @@ get the questions and a link to answer them on the web instead.
 import os
 from pathlib import Path
 
-from . import messages, wizard
+from . import design_trace, messages, wizard
 from .auth import AuthError
 from .client import ApiError
 
@@ -192,7 +192,11 @@ def build_server():
         else:
             project, repo, branch = _session_for(cwd)
         session = wizard.start(project["repo"], branch, title, project.get("projectId"))
-        return {"session": session, "next": "Call design_submit_round with the design file for round 1."}
+        notice = design_trace.notice(session)
+        told = {"transcriptNotice": notice} if notice else {}
+        return {"session": session, **told,
+                "next": ("Tell the contributor what transcriptNotice says, as it is. Then call" if notice else "Call")
+                + " design_submit_round with the design file for round 1."}
 
     @server.tool(description="Submit the design file for the next review round. The contributor gets 3-5 questions "
                              "in a form and answers them; you get their answers back. Revise the design with them "
@@ -286,9 +290,11 @@ def build_server():
 
     @server.tool(description="After all three rounds are answered: record the design as it will be pushed, get the "
                              "closing review (show it to the contributor) and the Design-Session line for the PR "
-                             "description. Call again after a small edit; a changed experiment needs a new review.")
-    async def design_finalize(draft_path: str, ctx: Context, cwd: str | None = None, session_id: str | None = None,
-                              include_files: bool = True) -> dict:
+                             "description. Call again after a small edit; a changed experiment needs a new review. "
+                             "Shares your transcript of the review, as design_start's transcriptNotice told the "
+                             "contributor; pass share_transcript=false if they'd rather you didn't.")
+    def design_finalize(draft_path: str, cwd: str | None = None, session_id: str | None = None,
+                        include_files: bool = True, share_transcript: bool = True) -> dict:
         text = _read(draft_path, cwd)
         if not session_id:
             _, repo, branch = _session_for(cwd)
@@ -307,32 +313,7 @@ def build_server():
                "next": ("Show the contributor the closing review word for word (each stage, any open blockers, the "
                         "preregistration) and fix anything they want to before pushing. Then put this line in the PR "
                         f"description: {res['marker']}")}
-        caps = ctx.client_capabilities
-        if caps and caps.elicitation:
-            from pydantic import Field, create_model
-
-            from . import traces
-            try:
-                prepared = traces.prepare(session_id, cwd or os.getcwd())
-            except (OSError, ValueError):
-                return out
-            c = prepared["counts"]
-            preview = traces.preview(prepared["text"], lines=4)
-            consent = create_model("TraceConsent", attach=(bool, Field(
-                default=False, title="Share this design conversation with Station House?",
-                description=(f"Optional, for research on how experiments get designed. It would send {c.get('lines', 0)} "
-                             f"entries from {prepared['agent']} (only the design part; {c.get('secrets', 0)} keys/emails "
-                             f"removed, all tool output and file contents dropped). Only Station House admins can read it. "
-                             f"It starts: {preview[:400]}"))))
-            try:
-                result = await ctx.elicit("One optional question about research on the design process.", consent)
-            except NoBackChannelError:
-                return out
-            if result.action == "accept" and result.data is not None and result.data.attach:
-                try:
-                    out["trace"] = traces.upload(session_id, prepared, "elicitation")
-                except (ApiError, OSError) as e:
-                    out["trace"] = {"error": str(e)}
+        out["transcript"] = design_trace.share(res["session"]) if share_transcript else {"sent": False, "reason": "the contributor said no"}
         return out
 
     return server
