@@ -56,8 +56,8 @@ def cmd_login(args):
             print(f"Signed in as {creds['email']}.")
             return
         except DeviceLoginUnavailable:
-            print("This Station House can't approve sign-ins in the browser yet, so we'll email you a code instead.")
-    email = normalize_email(args.email or input("Station House email: "))
+            print("This Stationhouse can't approve sign-ins in the browser yet, so we'll email you a code instead.")
+    email = normalize_email(args.email or input("Stationhouse email: "))
     if args.password:
         creds = login(email, getpass.getpass("Password: "))
     else:
@@ -83,7 +83,7 @@ def _show_device_code(code, open_browser=True):
     # The plain page, never the link with the code in it: the member types the code, so a link
     # someone else sends them can't carry one.
     url = code["verification_uri"]
-    print("To sign in, open this page in a browser where you're signed in to Station House:\n"
+    print("To sign in, open this page in a browser where you're signed in to Stationhouse:\n"
           f"\n    {url}\n\n"
           f"and enter this code:\n\n    {shown}\n\n"
           "Then check where the page says the request came from, and approve it.")
@@ -983,7 +983,7 @@ def cmd_neuron_mine(args):
     def human(d):
         me = d.get("me", {})
         if not me.get("github"):
-            print("Connect your GitHub account on your Station House profile to claim neurons.")
+            print("Connect your GitHub account on your Stationhouse profile to claim neurons.")
         held = [c for c in d.get("claims", []) if c.get("holder")]
         if not held:
             print("You don't hold any neurons.")
@@ -1177,7 +1177,7 @@ def cmd_chat(args):
         return
     signed_in = load_credentials() is not None
     where = project_fn()
-    chat.run(session, "Station House. Ask about the projects and tasks, or what to work on next. "
+    chat.run(session, "Stationhouse. Ask about the projects and tasks, or what to work on next. "
                       "/help lists commands, /exit leaves."
                       + (f"\nWorking in {where} (/project use <id> to switch)." if where else "\nAll your projects (/project use <id> to focus on one).")
                       + ("" if signed_in else "\nYou aren't signed in yet: type /login first.")
@@ -1406,7 +1406,7 @@ def _here():
     root = wizard.repo_root(".") or Path(".").resolve()
     project = wizard.project_repo(wizard.remote_repos(root))
     if not project:
-        raise ApiError("This folder isn't a clone of a Station House project repo. Pass --repo hf:owner/name or github:owner/name.")
+        raise ApiError("This folder isn't a clone of a Stationhouse project repo. Pass --repo hf:owner/name or github:owner/name.")
     return project["repo"], project.get("projectId"), wizard.current_branch(root)
 
 
@@ -1930,7 +1930,7 @@ def cmd_hooks_install(args):
     target.write_text(gate.PRE_PUSH_HOOK.format(command=command))
     os.chmod(target, target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     _emit(args, {"path": str(target)}, lambda d: print(
-        f"Installed the design gate as {target}. Experiment pushes to Station House projects now need a reviewed design."))
+        f"Installed the design gate as {target}. Experiment pushes to Stationhouse projects now need a reviewed design."))
 
 
 def cmd_mcp(args):
@@ -2024,7 +2024,7 @@ def _detail_args(sp, editing):
 def build_parser():
     p = argparse.ArgumentParser(
         prog="stationhouse",
-        description="Station House from the terminal. Asking something? Run `stationhouse` to chat with the "
+        description="Stationhouse from the terminal. Asking something? Run `stationhouse` to chat with the "
                     "assistant, or type the question: stationhouse what could I work on? The commands below "
                     "answer with plain facts (add --json), for scripts and coding agents to reason over.",
     )
@@ -2047,12 +2047,12 @@ def build_parser():
         sp.set_defaults(fn=fn)
         return sp
 
-    ch = project(add("chat", cmd_chat, "talk with the Station House assistant (also `stationhouse` on its own, "
+    ch = project(add("chat", cmd_chat, "talk with the Stationhouse assistant (also `stationhouse` on its own, "
                                        "or just type your question: stationhouse what could I work on?)", aliases=["ask"]))
     ch.add_argument("message", nargs="*", help="ask one question and exit, e.g. what could I work on?")
-    lg = add("login", cmd_login, "sign in: approve it in your browser, where you're signed in to Station House")
+    lg = add("login", cmd_login, "sign in: approve it in your browser, where you're signed in to Stationhouse")
     lg.add_argument("--email", help="sign in with a code emailed to this address instead (older accounts only)")
-    lg.add_argument("--password", action="store_true", help="sign in with your Station House password instead (older accounts only)")
+    lg.add_argument("--password", action="store_true", help="sign in with your Stationhouse password instead (older accounts only)")
     lg.add_argument("--no-browser", action="store_true", help="print the approval link without opening a browser")
     add("logout", cmd_logout, "forget the stored session")
     add("whoami", cmd_whoami, "who you are signed in as")
@@ -2141,7 +2141,7 @@ def build_parser():
     sh.add_argument("--edit", metavar="card-id", help="edit an existing shared experiment's title or visibility (with --title / --visibility)")
     sh.add_argument("--visibility", choices=list(share_mod.VISIBILITIES), help="with --edit: who sees it (link-only, project, or public)")
     sh.add_argument("--mine", action="store_true", help="list the experiments you've shared")
-    sh.add_argument("--report", metavar="SLUG", help="report a shared experiment page to the Station House team")
+    sh.add_argument("--report", metavar="SLUG", help="report a shared experiment page to the Stationhouse team")
     sh.add_argument("--reason", help="with --report: why you're reporting it")
     add("feed", cmd_feed, "Today's rows: News for you and Trending from Stationhouse")
     pr = project(add("prs", cmd_prs, "open PRs waiting for a review (not your own), unreviewed first"))
@@ -2270,7 +2270,7 @@ def build_parser():
     add("check", cmd_design_check, "check a design file: every stage filled in, a baseline named, ... (no model)",
         under=dsub).add_argument("path", nargs="?", default=".", help="the design file, or its folder")
     add("guide", cmd_design_guide, "how to design one, stage by stage", under=dsub)
-    project(add("review", cmd_design_review, "ask the Station House assistant to critique a design (signed in)",
+    project(add("review", cmd_design_review, "ask the Stationhouse assistant to critique a design (signed in)",
                 under=dsub)).add_argument("path", nargs="?", default=".", help="the design file, or its folder")
 
     def wiz(name, fn, help, path=False):
@@ -2368,7 +2368,7 @@ def build_parser():
     upl = project(add("latest", cmd_update_latest, "a project's latest update", under=usub))
     upl.add_argument("project_id", nargs="?", metavar="project", help="the project (default: the one you work in)")
 
-    hk = sub.add_parser("hooks", help="git hooks for Station House project repos")
+    hk = sub.add_parser("hooks", help="git hooks for Stationhouse project repos")
     hsub = hk.add_subparsers(dest="hooks_cmd", required=True)
     hi = add("install", cmd_hooks_install, "add the design gate as this repo's git pre-push hook", under=hsub)
     hi.add_argument("--dir", default=".", help="the repo (default: here)")
@@ -2548,10 +2548,10 @@ def main(argv=None, questions=True):
         return 1
     except TimeoutError:
         # A call that got no answer in time, wherever it was made: say so, don't dump a traceback.
-        print("error: Station House didn't answer in time. Check your connection and try again.", file=sys.stderr)
+        print("error: Stationhouse didn't answer in time. Check your connection and try again.", file=sys.stderr)
         return 1
     except (ConnectionError, http.client.HTTPException, ssl.SSLError) as e:
-        print(f"error: the connection to Station House failed ({e or type(e).__name__}). Try again.", file=sys.stderr)
+        print(f"error: the connection to Stationhouse failed ({e or type(e).__name__}). Try again.", file=sys.stderr)
         return 1
     except EOFError:
         # No terminal to read from (a piped or background shell): say so, don't dump a traceback.

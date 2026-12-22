@@ -13,8 +13,8 @@ from . import design_trace, messages, wizard
 from .auth import AuthError
 from .client import ApiError
 
-INSTRUCTIONS = """Station House's Experimentation Wizard. Before you push or open a PR with an experiment on a
-Station House project (ConspiracyBench, the Marin Neuron Hunt, Consciousness Self-Attribution), its design
+INSTRUCTIONS = """Stationhouse's Experimentation Wizard. Before you push or open a PR with an experiment on a
+Stationhouse project (ConspiracyBench, the Marin Neuron Hunt, Consciousness Self-Attribution), its design
 goes through three rounds of reviewer questions, and the CONTRIBUTOR answers each round in a form. Never
 answer the questions yourself, never paraphrase them into your own answers, and don't push until
 design_finalize has given you the Design-Session line for the PR description. Between rounds, revise the
@@ -34,7 +34,7 @@ def _session_for(cwd: str | None) -> tuple[dict, str, str | None]:
     root = wizard.repo_root(cwd or os.getcwd()) or Path(cwd or os.getcwd())
     project = wizard.project_repo(wizard.remote_repos(root))
     if not project:
-        raise ApiError("This folder isn't a clone of a Station House project repo, so there's no project to review against. "
+        raise ApiError("This folder isn't a clone of a Stationhouse project repo, so there's no project to review against. "
                        "Pass `repo` (e.g. hf:Station-house/ConspiracyBench).")
     return project, project["repo"], wizard.current_branch(root)
 
@@ -69,7 +69,7 @@ def _answer_form(round_: dict):
 
 def _form_message(round_: dict, session: dict) -> str:
     fb = round_["feedback"]
-    lines = [f"Station House design review, round {round_['n']} of {wizard.ROUNDS}: {round_.get('focus', '')}.", fb.get("summary", "")]
+    lines = [f"Stationhouse design review, round {round_['n']} of {wizard.ROUNDS}: {round_.get('focus', '')}.", fb.get("summary", "")]
     if fb.get("blocking"):
         lines.append("Blocking: " + " ".join(b["issue"] for b in fb["blocking"]))
     lines.append(f"Answer each question in your own words (at least {wizard.MIN_ANSWER} characters, or \"n/a: <why>\").")
@@ -185,7 +185,7 @@ def build_server():
     server = MCPServer(name="stationhouse", instructions=INSTRUCTIONS)
     _message_tools(server, Context, NoBackChannelError)
 
-    @server.tool(description="Start a Station House design review (Experimentation Wizard) for the current repo and "
+    @server.tool(description="Start a Stationhouse design review (Experimentation Wizard) for the current repo and "
                              "branch. Call it once the contributor's design is written, before any push or PR.")
     def design_start(title: str, cwd: str | None = None, repo: str | None = None) -> dict:
         if repo:

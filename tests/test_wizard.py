@@ -172,7 +172,7 @@ def test_hook_blocks_a_push_and_ignores_other_commands(repo, hunt_api):
     code, _ = gate.hook(json.dumps({"tool_input": {"command": "ls -la"}, "cwd": str(repo)}))
     assert code == 0
     code, msg = gate.hook(json.dumps({"tool_input": {"command": "git push -u origin req/L40"}, "cwd": str(repo)}))
-    assert code == 2 and msg.startswith("Station House:")
+    assert code == 2 and msg.startswith("Stationhouse:")
     code, _ = gate.hook(json.dumps({"tool_input": {"command": f"cd {repo} && gh pr create --fill"}, "cwd": str(repo)}))
     assert code == 2
 

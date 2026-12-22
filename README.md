@@ -1,12 +1,12 @@
 # stationhouse-cli
 
-Station House from the terminal: see who is working on what, find unclaimed work, and claim it.
-Many people can be on one task. You sign in with your Station House account, by approving the
+Stationhouse from the terminal: see who is working on what, find unclaimed work, and claim it.
+Many people can be on one task. You sign in with your Stationhouse account, by approving the
 sign-in in your browser. You don't need a password, and there is no separate token to manage.
 
 Two ways in:
 
-- **You ask.** Type a question and the Station House assistant answers: `stationhouse` opens a chat,
+- **You ask.** Type a question and the Stationhouse assistant answers: `stationhouse` opens a chat,
   or just `stationhouse what could I work on?`.
 - **Design an experiment.** `stationhouse design` gives you a template, checks it and critiques it
   before you run anything. See [Designing an experiment](#designing-an-experiment).
@@ -17,7 +17,7 @@ Two ways in:
 ## Where the source lives
 
 `Station-House/stationhouse-cli` is the CLI's public release repo: install from it, add its plugin
-marketplace. The source is `cli/` in Station House's platform repository, where it's built and
+marketplace. The source is `cli/` in Stationhouse's platform repository, where it's built and
 tested with the app it talks to, and each release is pushed here from there. Send changes to the
 platform repository, not here.
 
@@ -136,7 +136,7 @@ Run `stationhouse` on its own and talk to it, or put the question straight on th
 
 ```
 $ stationhouse
-Station House. Ask about the projects and tasks, or what to work on next. /help lists commands, /exit leaves.
+Stationhouse. Ask about the projects and tasks, or what to work on next. /help lists commands, /exit leaves.
 you> I like adversarial prompts, what could I pick up?
 Try `stress-test-solver`: nobody is on it yet, and it's about breaking the solver with hostile inputs.
 Claim stress-test-solver, "Stress test the solver" (matches what you're into)? [y/N] y
@@ -145,7 +145,7 @@ It's on your dashboard now.
 you> /context stress-test-solver
 ```
 
-Plain lines go to the Station House assistant, which reads the projects, tasks, who is on them and
+Plain lines go to the Stationhouse assistant, which reads the projects, tasks, who is on them and
 what's happening in their PRs (it runs on the platform, so there's nothing to set up). It never
 changes anything itself: when it suggests claiming or releasing a task you're asked, and on a yes the
 CLI does it as you. Lines starting with `/` run any command above (`/who`, `/claim`, `/login`, …).
@@ -198,7 +198,7 @@ Before you run an experiment or analysis, write down how it's set up and check i
 ```bash
 stationhouse design new experiments/my-idea   # writes DESIGN.md with six stages to fill in
 stationhouse design check experiments/my-idea # every stage filled in, a baseline named, ... (exit 1 on errors)
-stationhouse design review experiments/my-idea  # the Station House assistant critiques it (signed in)
+stationhouse design review experiments/my-idea  # the Stationhouse assistant critiques it (signed in)
 stationhouse design guide                     # the method, stage by stage
 ```
 
@@ -222,7 +222,7 @@ cut to the six stages).
 
 ## The Experimentation Wizard (before an experiment PR)
 
-Before you push a PR that is an experiment to a Station House project (a request, an
+Before you push a PR that is an experiment to a Stationhouse project (a request, an
 `EXPERIMENT.md` write-up, result files), your design goes through three rounds of reviewer
 questions, and **you** answer them:
 
@@ -242,7 +242,7 @@ Between rounds you revise the design with your agent. After round 3, finalizing 
 
 Then run `stationhouse login` in a terminal. The plugin contains:
 - **the MCP server** (needs [uv](https://docs.astral.sh/uv/)): each round's questions appear as a form
-  inside Claude Code, and your answers go straight to Station House, never through the model.
+  inside Claude Code, and your answers go straight to Stationhouse, never through the model.
 - **a push gate**: Claude can't `git push`, `gh pr create` or `hf upload --create-pr` an experiment
   whose design hasn't been reviewed.
 - **the skills**, and `/design-review` to start a review by hand.
@@ -278,11 +278,11 @@ never read, data files go as their first 20 lines, and new files outside the des
 git doesn't track yet stay out. The command prints which files went. To send the design alone, add
 `--no-files` or set `STATIONHOUSE_DESIGN_FILES=0`.
 
-When you finalize, your coding agent's transcript of the review is shared with Station House, so we can
+When you finalize, your coding agent's transcript of the review is shared with Stationhouse, so we can
 study how experiments get designed: everything you and the agent wrote to each other in that session from
 when the review started until it was finalized, and the model it ran. Tool calls, tool output and attached
 files aren't sent, keys, tokens and email addresses are removed where they can be recognized, and only
-Station House admins can read it. **To keep it private,** turn sharing off on the review's page (which also deletes one
+Stationhouse admins can read it. **To keep it private,** turn sharing off on the review's page (which also deletes one
 already shared), or finalize with `--no-trace`. Under Claude Code the session's own log is found by
 itself; for Codex, `stationhouse design attach-trace --file <session log> --agent codex` shares it after
 you finalize. Other agents' transcripts aren't read.
@@ -315,7 +315,7 @@ with Google, GitHub or Hugging Face. `stationhouse login` signs you in the same 
 the website:
 
 - It shows a code and the link `https://stationhouse.ai/device`. Open the link in a browser
-  where you're signed in to Station House and type the code in. The page shows when and from where
+  where you're signed in to Stationhouse and type the code in. The page shows when and from where
   the request came; if that's your terminal, approve it. The CLI never sees a code from your email or
   a password. Codes last 10 minutes. In a terminal with a browser the link opens by itself
   (`--no-browser` just prints it).
@@ -326,7 +326,7 @@ the website:
   - `login --email you@example.com` emails a one-time code to that address, and you type it in.
   - `login --password` uses your account's password, if it has one, by a Cognito SRP sign-in, so
     the password is proven, not sent.
-- A Station House that can't approve sign-ins in the browser yet makes `stationhouse login` say so
+- A Stationhouse that can't approve sign-ins in the browser yet makes `stationhouse login` say so
   and email you a code instead.
 - The session is stored in `~/.config/stationhouse/credentials.json` (mode 0600): your email and
   tokens, never a code or password. The access token refreshes itself. `stationhouse logout` ends the

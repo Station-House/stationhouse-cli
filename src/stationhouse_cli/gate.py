@@ -100,7 +100,7 @@ def check(cwd=".", *, repo: str | None = None, files: list[str] | None = None, b
     candidates = ([repo] if repo else []) + (wizard.remote_repos(root) if git_root else [])
     project = wizard.project_repo(candidates)
     if not project:
-        return {"outcome": "not-project", "message": "Not a Station House project repo; nothing to check."}
+        return {"outcome": "not-project", "message": "Not a Stationhouse project repo; nothing to check."}
     repo = project["repo"]
     if files is None:
         files = changed_files(root, base, ref or "HEAD") if git_root else []
@@ -126,7 +126,7 @@ def check(cwd=".", *, repo: str | None = None, files: list[str] | None = None, b
     if not session:
         where = f"branch {branch}" if branch else "this folder (no git branch: start the review from here)"
         return blocked(f"This push is an experiment ({verdict['reason']}) and the design for {where} hasn't been through "
-                       "the Station House Experimentation Wizard yet.")
+                       "the Stationhouse Experimentation Wizard yet.")
     if session.get("roundsAnswered", 0) < wizard.ROUNDS:
         return blocked(f"The design review for this branch ({session['id']}) has {session.get('roundsAnswered', 0)} of "
                        f"{wizard.ROUNDS} rounds answered. Finish the rounds first.")
@@ -153,7 +153,7 @@ def check(cwd=".", *, repo: str | None = None, files: list[str] | None = None, b
             "message": f"Design reviewed ({session['id']}). Put this line in the PR description:\n{marker}"}
 
 
-HOW = """How to run it: with the Station House plugin or MCP server, call the `design_start` tool, then
+HOW = """How to run it: with the Stationhouse plugin or MCP server, call the `design_start` tool, then
 `design_submit_round` with the design file for each of the three rounds; the contributor answers each
 round in the form that appears. Then `design_finalize`, and put the `Design-Session:` line it gives
 you in the PR description. Without MCP: `stationhouse design start`, `stationhouse design round <file>`,
@@ -257,7 +257,7 @@ def hook(stdin_text: str, cwd: str | None = None) -> tuple[int, str]:
         return PASS, ""
     command = ((event.get("tool_input") or {}).get("command") or "") if isinstance(event, dict) else ""
     if ANSWERING.search(command):
-        return BLOCK, ("Station House: the design review's questions are for the contributor to answer themselves, not the "
+        return BLOCK, ("Stationhouse: the design review's questions are for the contributor to answer themselves, not the "
                        "coding agent. Show them the questions and wait; they answer in the form, at the /wizard link, or with "
                        "`stationhouse design answer` in their own terminal.")
     base_cwd = cwd or event.get("cwd") or os.getcwd()
@@ -298,9 +298,9 @@ def hook(stdin_text: str, cwd: str | None = None) -> tuple[int, str]:
         result = check(run_cwd, body=body, **kwargs)
     except Exception as e:  # noqa: BLE001 - never wedge the agent on a gate bug; log it, the watcher still notes the PR
         _log(kwargs.get("repo") or "unknown:unknown/unknown", None, "experiment", "error")
-        return PASS, f"Station House design gate skipped: {e}"
+        return PASS, f"Stationhouse design gate skipped: {e}"
     if result["outcome"] == "blocked":
-        return BLOCK, "Station House: " + result["message"]
+        return BLOCK, "Stationhouse: " + result["message"]
     return PASS, result.get("message", "")
 
 
@@ -321,10 +321,10 @@ def pre_push(remote_url: str | None, stdin_text: str = "", cwd=".") -> tuple[int
             result = check(cwd, repo=repo, files=changed_files(root, base, local_sha), ref=local_sha, branch=branch)
         except Exception as e:  # noqa: BLE001 - a gate bug must not block every push
             _log(repo or "unknown:unknown/unknown", branch, "experiment", "error")
-            messages.append(f"Station House design gate skipped: {e}")
+            messages.append(f"Stationhouse design gate skipped: {e}")
             continue
         if result["outcome"] == "blocked":
-            return 1, "Station House: " + result["message"] + "\n(To push anyway: git push --no-verify. The PR will be noted.)"
+            return 1, "Stationhouse: " + result["message"] + "\n(To push anyway: git push --no-verify. The PR will be noted.)"
         if result.get("message"):
             messages.append(result["message"])
     return 0, "\n".join(messages)
@@ -332,7 +332,7 @@ def pre_push(remote_url: str | None, stdin_text: str = "", cwd=".") -> tuple[int
 
 PRE_PUSH_HOOK = """#!/bin/sh
 # stationhouse design gate (written by `stationhouse hooks install`): experiment pushes need a design
-# reviewed by the Station House Experimentation Wizard. Remove this file to turn it off.
+# reviewed by the Stationhouse Experimentation Wizard. Remove this file to turn it off.
 exec {command} design gate --pre-push "$2"
 """
 

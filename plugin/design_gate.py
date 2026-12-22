@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 try:
     from stationhouse_cli import gate
 except Exception as e:  # noqa: BLE001
-    print(f"Station House design gate unavailable: {e}", file=sys.stderr)
+    print(f"Stationhouse design gate unavailable: {e}", file=sys.stderr)
     sys.exit(0)
 
 code, message = gate.hook(sys.stdin.read())

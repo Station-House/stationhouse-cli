@@ -242,7 +242,7 @@ def report(slug: str, *, reason: str | None = None) -> dict:
 
 
 def render_report(data: dict, out=print) -> None:
-    out("Reported to the Station House team.")
+    out("Reported to the Stationhouse team.")
 
 
 def edit(card_id: str, title=None, visibility=None) -> dict:

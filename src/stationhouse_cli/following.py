@@ -141,7 +141,7 @@ def page_command(page_id: str, follow: bool) -> dict:
         return {**(request("PUT" if follow else "DELETE", path) or {}), "changed": True}
     except ApiError as e:
         if e.status == 404 and not e.body.get("error"):
-            raise ApiError("This Station House server can't follow pages yet.", 404) from None
+            raise ApiError("This Stationhouse server can't follow pages yet.", 404) from None
         raise
 
 
@@ -161,7 +161,7 @@ def task_command(ref: str, follow: bool) -> dict:
         change = request("PUT" if follow else "DELETE", path) or {}
     except ApiError as e:
         if e.status == 404 and not e.body.get("error"):
-            raise ApiError("This Station House server can't follow tasks yet.", 404) from None
+            raise ApiError("This Stationhouse server can't follow tasks yet.", 404) from None
         raise
     return {**change, "changed": True, "task": task}
 
@@ -201,7 +201,7 @@ def fetch() -> dict:
         return request("GET", "/api/v1/me/following") or {}
     except ApiError as e:
         if e.status == 404 and not e.body.get("error"):
-            raise ApiError("This Station House server doesn't have `following` yet.", 404) from None
+            raise ApiError("This Stationhouse server doesn't have `following` yet.", 404) from None
         raise
 
 

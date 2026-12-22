@@ -33,7 +33,7 @@ def test_frames_cross_the_whole_terminal_without_wrapping():
 def test_the_first_run_in_a_terminal_plays_it_once(monkeypatch, capsys):
     as_a_terminal(monkeypatch)
     code, out, _ = run(capsys, "agents-md", "--print")
-    assert code == 0 and "STATION" in out and "Welcome to Station House." in out
+    assert code == 0 and "STATION" in out and "Welcome to Stationhouse." in out
     assert "\033[?25h" in out  # the cursor is given back
     assert out.rstrip().endswith("<!-- stationhouse-design:end -->")  # and the command still ran
     assert load_settings()["welcomed"] is True

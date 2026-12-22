@@ -25,10 +25,10 @@ AGENTS = ("claude-code", "codex")
 # Both the platform's (src/lib/design-transcripts.ts): other wording, or sending more, is a new version there and here.
 TRACE_NOTICE_VERSION = "design-trace-notice-v1"
 TRACE_NOTICE = (
-    "When this review is finalized, your coding agent shares its transcript of the review with Station House: everything "
+    "When this review is finalized, your coding agent shares its transcript of the review with Stationhouse: everything "
     "you and the agent wrote to each other in that session from when the review started until it was finalized, including "
     "anything quoted or pasted in it, and the model it ran. Tool calls, tool output and attached files aren't sent, and "
-    "keys, tokens and email addresses are removed where they can be recognized. Only Station House admins can read it."
+    "keys, tokens and email addresses are removed where they can be recognized. Only Stationhouse admins can read it."
 )
 # Read from raw JSON lines, where an escaped newline before an id is a letter: so nothing is asked of what comes before.
 SESSION_ID = re.compile(r"ds_[A-Za-z0-9]{22}(?![A-Za-z0-9])")
