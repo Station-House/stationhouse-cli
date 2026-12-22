@@ -37,6 +37,9 @@ SECRET_PATTERNS = [
     re.compile(r"\bcfat_[A-Za-z0-9_-]{20,}"),
     re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
     re.compile(r"\b[Bb]earer\s+[A-Za-z0-9._~+/=-]{20,}"),
+    # A password in a URL (postgres://user:password@host), and HTTP Basic credentials.
+    re.compile(r"://[^\s/:@\"']*:(?P<v>[^\s/@\"']+)@"),
+    re.compile(r"\bauthorization\\*[\"']?\s*[:=]\s*\\*[\"']?basic\s+(?P<v>[A-Za-z0-9+/=_-]{6,})", re.I),
     re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
     re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
     # NAME_KEY=value pairs, the simple form: an unquoted or once-quoted run of 8+ characters after the

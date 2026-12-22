@@ -632,6 +632,10 @@ INJECTED_TAGS = (
     "environment_context", "user_instructions", "user_shell_command", "turn_aborted", "permissions", "skill",
 )
 INJECTED_TURN = re.compile(r"</?(?:" + "|".join(re.escape(t) for t in INJECTED_TAGS) + r")\b|^\s*# AGENTS\.md instructions", re.IGNORECASE)
+# What a harness opens a turn of its own with, where it has no flag or known wrapper: any other tag, another
+# agent's message, an image's path, an interruption, a caveat. A turn of the person's that happens to open
+# with a tag goes too: better that than sending what they didn't write.
+HARNESS_OPENING = re.compile(r"\s*(?:</?[a-z][\w-]*[\s>/]|Another Claude session sent |\[Image\b|\[Request interrupted|Caveat: The messages below)", re.IGNORECASE)
 # Claude Code's flags on entries that aren't the person's or the agent's own words in this conversation.
 CLAUDE_NOT_SAID = ("isMeta", "isSidechain", "isCompactSummary", "isVisibleInTranscriptOnly")
 
@@ -656,7 +660,7 @@ def _blocks(content, kinds) -> list:
 
 def _said(texts: list, counts: dict, person: bool) -> list[str] | None:
     """A turn's texts, or None for the whole turn when it's the person's and the harness wrote it."""
-    if person and any(isinstance(t, str) and INJECTED_TURN.search(t) for t in texts):
+    if person and any(isinstance(t, str) and (INJECTED_TURN.search(t) or HARNESS_OPENING.match(t)) for t in texts):
         counts["injectedTurns"] = counts.get("injectedTurns", 0) + 1
         return None
     kept = [t for t in (_trim(t, counts) for t in texts) if t]

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from stationhouse_cli import cli, design_trace, wizard
+from stationhouse_cli import cli, design_trace
 
 SID = "ds_" + "C" * 22
 AGENT_SESSION = "0b5a2c1e-1111-4222-8333-444455556666"
@@ -15,35 +15,47 @@ TRACES = f"/api/v1/design/sessions/{SID}/traces"
 SESSION = {"id": SID, "transcriptSharing": "on", "finalizedAt": 5, "answerUrl": f"https://x/wizard/{SID}"}
 
 
+OTHER = "ds_" + "D" * 22
+PLUGIN = ("mcp__plugin_stationhouse_stationhouse__design_start", "mcp__plugin_stationhouse_stationhouse__design_finalize")
+HOSTED = ("mcp__stationhouse__design_start", "mcp__stationhouse__design_finalize")
+
+
 def person(text):
     return {"type": "user", "message": {"role": "user", "content": text}}
 
 
-def agent(text, *calls):
-    return {"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-5-5", "content": [
-        {"type": "text", "text": text}, *({"type": "tool_use", "name": name, "input": given} for name, given in calls)]}}
+def agent(text):
+    return {"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-5-5", "content": [{"type": "text", "text": text}]}}
 
 
-def result(text):
-    return {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": text}]}}
+_ids = iter(range(10_000))
 
 
-def log(start, finalize):
-    return [
-        person("fix my dotfiles"), agent("Done with the dotfiles."),
-        person("let's design start-to-finish, my key is sk-ant-api03-abcdefghijklmnopqrstuv"),
-        agent("Starting the review.", start), result(f"session {SID}"),
-        person("my floor is five points"), agent("Revised.", ("Read", {"file_path": "/private/notes"})), result("PRIVATE NOTES"),
-        agent("Finalizing.", finalize), result(f"Design-Session: {SID}"),
-        person("now book my flight"), agent(f"Pushed, with {SID} in the PR."),
-    ]
+def ran(name, given, result=None):
+    """A tool call, and its result unless it's still running."""
+    ident = f"toolu_{next(_ids)}"
+    call = {"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-5-5", "content": [{"type": "tool_use", "id": ident, "name": name, "input": given}]}}
+    if result is None:
+        return [call]
+    return [call, {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": ident, "content": [{"type": "text", "text": result}]}]}}]
 
 
-CALLS = {
-    "the plugin's tools": (("mcp__plugin_stationhouse_stationhouse__design_start", {"title": "t"}), ("mcp__plugin_stationhouse_stationhouse__design_finalize", {"draft_path": "D.md"})),
-    "the hosted server's tools": (("mcp__stationhouse__design.start", {"title": "t"}), ("mcp__stationhouse__design.finalize", {"sessionId": SID})),
-    "the CLI": (("Bash", {"command": "stationhouse design start 't'"}), ("Bash", {"command": f"sth design finalize D.md --session {SID}"})),
-}
+def review(sid, words, tools=PLUGIN, finalized=True):
+    """A whole review as an agent session has it: started, talked through and finalized."""
+    return [*ran(tools[0], {"title": "t"}, json.dumps({"session": {"id": sid}})), agent(f"Started {words}."), person(f"{words} is five points"),
+            *ran("Read", {"file_path": "/private/notes"}, "PRIVATE NOTES"), agent(f"Finalizing {words}."),
+            *(ran(tools[1], {"sessionId": sid}, json.dumps({"marker": f"Design-Session: {sid}"})) if finalized else ran(tools[1], {"draft_path": "D.md"}))]
+
+
+BEFORE = [person("BEFORE: fix my dotfiles"), agent("BEFORE: done.")]
+AFTER = [person("AFTER: now book my flight"), agent(f"AFTER: pushed, with Design-Session: {SID} in the PR.")]
+FLOOR = ["Started floor.", "floor is five points", "Finalizing floor."]
+
+
+def sent(api):
+    [body] = uploads(api)
+    text = gzip.decompress(base64.b64decode(body["gzipBase64"])).decode()
+    return [block["text"] for line in text.splitlines() for block in json.loads(line)["message"]["content"]]
 
 
 @pytest.fixture
@@ -68,44 +80,104 @@ def uploads(api):
     return [c["body"] for c in api.calls if c["path"] == TRACES]
 
 
-@pytest.mark.parametrize("calls", CALLS.values(), ids=CALLS.keys())
-def test_only_the_reviews_conversation_goes(claude, api, calls):
-    claude(log(*calls))
+@pytest.mark.parametrize("tools", [PLUGIN, HOSTED])
+def test_only_the_reviews_conversation_goes(claude, api, tools):
+    claude([*BEFORE, *review(SID, "floor", tools), *AFTER])
     assert design_trace.share(SESSION)["sent"]
-    [body] = uploads(api)
-    text = gzip.decompress(base64.b64decode(body["gzipBase64"])).decode()
-    said = [block["text"] for line in text.splitlines() for block in json.loads(line)["message"]["content"]]
     # From the call that started it to its finalize: nothing before or after, no tool call or output.
-    assert said == ["Starting the review.", "my floor is five points", "Revised.", "Finalizing."]
-    assert "claude-opus-5-5" in text and "PRIVATE" not in text and "/private" not in text
+    assert sent(api) == FLOOR
+    [body] = uploads(api)
     assert (body["agent"], body["consentVersion"]) == ("claude-code", design_trace.TRACE_NOTICE_VERSION)
+    assert "claude-opus-5-5" in gzip.decompress(base64.b64decode(body["gzipBase64"])).decode()
+
+
+def test_the_clis_own_commands_count_as_the_tools_do(claude, api):
+    claude([*BEFORE, *ran("Bash", {"command": "cd x && stationhouse design start 't'"}, f"Started design review {SID}"), agent("Started floor."),
+            *ran("Bash", {"command": "sth design finalize D.md"}, f"Finalized.\nDesign-Session: {SID}"), *AFTER])
+    assert design_trace.share(SESSION)["sent"]
+    assert sent(api) == ["Started floor."]
+
+
+def test_inside_the_finalize_it_goes_up_to_now(claude, api):
+    claude([*BEFORE, *review(SID, "floor", finalized=False)])
+    assert design_trace.share(SESSION, finalizing=True)["sent"]
+    assert sent(api) == FLOOR
+
+
+def test_an_intents_status_can_say_its_finalized(claude, api):
+    # The hosted finalize waits for a passkey: a harness that can't open the page follows it with intent.status.
+    start, _ = HOSTED
+    claude([*ran(start, {"title": "t"}, SID), agent("Started floor."), *ran(HOSTED[1], {"sessionId": SID}, "Waiting for your member's approval."),
+            person("signed"), *ran("mcp__stationhouse__intent_status", {"intentId": "int_1"}, f'{{"marker": "Design-Session: {SID}"}}'), *AFTER])
+    assert design_trace.share(SESSION)["sent"]
+    assert sent(api) == ["Started floor.", "signed"]
+
+
+def test_an_earlier_review_in_the_same_session_isnt_swept_in(claude, api):
+    claude([*BEFORE, *review(OTHER, "OTHER"), person("OTHER: my salary"), person(f"pick up review {SID}"), agent("Picking it up."),
+            *ran(PLUGIN[1], {"sessionId": SID}, f"Design-Session: {SID}")])
+    assert design_trace.share(SESSION)["sent"]
+    # Started in another session: from its first mention here.
+    assert sent(api) == [f"pick up review {SID}", "Picking it up."]
+
+
+def test_a_later_review_isnt_either(claude, api):
+    claude([*review(SID, "floor"), *AFTER, *review(OTHER, "OTHER"), *AFTER])
+    assert design_trace.share(SESSION)["sent"]
+    assert sent(api) == FLOOR
+
+
+@pytest.mark.parametrize("finalizing", [True, False])
+def test_nothing_goes_when_another_review_came_up_in_between(claude, api, finalizing):
+    end = [] if finalizing else ran(PLUGIN[1], {"sessionId": SID}, f"Design-Session: {SID}")
+    claude([*review(SID, "floor"), *review(OTHER, "OTHER"), person("one small edit to the first"), *end])
+    assert "another design review" in design_trace.share(SESSION, finalizing=finalizing)["reason"]
+    assert api.calls == []
+
+
+def test_only_calls_count_not_what_mentions_them(claude, api):
+    claude([*ran("Bash", {"command": "stationhouse design start --help"}, "usage: ..."), person("BEFORE: private"), *review(SID, "floor"), person("AFTER: my passport number"),
+            *ran("Write", {"file_path": "n.md", "content": f"run stationhouse design finalize D.md\nDesign-Session: {SID}"}, f"Design-Session: {SID}"),
+            *ran("Bash", {"command": f"grep 'stationhouse design finalize' n.md; echo {SID}"}, f"Design-Session: {SID}")])
+    assert design_trace.share(SESSION)["sent"]
+    assert sent(api) == FLOOR
+
+
+def test_nothing_goes_when_the_log_doesnt_show_the_finalize(claude, api):
+    claude([*review(SID, "floor", finalized=False), *AFTER])
+    assert "doesn't show this review being finalized" in design_trace.share(SESSION)["reason"]
+    assert api.calls == []
 
 
 def test_what_looks_like_a_key_or_an_email_is_removed(claude, api):
-    start, finalize = CALLS["the CLI"]
-    entries = log(start, finalize)
-    entries.insert(5, person("use sk-ant-api03-abcdefghijklmnopqrstuv or mail ada@example.com"))
+    entries = review(SID, "floor")
+    entries.insert(3, person("use sk-ant-api03-abcdefghijklmnopqrstuv at postgres://a:hunter22@10.0.0.5/db or mail ada@example.com"))
     claude(entries)
-    assert design_trace.share(SESSION)["redaction"]["secrets"] == 2
-    text = gzip.decompress(base64.b64decode(uploads(api)[0]["gzipBase64"])).decode()
-    assert "sk-ant" not in text and "ada@" not in text and "[REDACTED]" in text
+    assert design_trace.share(SESSION)["redaction"]["secrets"] == 3
+    text = " ".join(sent(api))
+    assert "sk-ant" not in text and "hunter22" not in text and "ada@" not in text and "[REDACTED]" in text
 
 
-def test_a_review_started_in_another_session_goes_from_its_first_mention(claude, api):
-    claude([person("hello"), agent("Picking up the review.", ("mcp__stationhouse__design_status", {"sessionId": SID})), agent("Finalizing.", CALLS["the CLI"][1])])
+@pytest.mark.parametrize("text", [
+    "Another Claude session sent a message:\n<agent-message from=\"x\">THEIRS</agent-message>", "<teammate-message id=\"x\">THEIRS</teammate-message>",
+    "<channel source=\"x\">THEIRS</channel>", "[Image: source: /home/ada/THEIRS.png]", "[Request interrupted by user]", "Caveat: The messages below were THEIRS"])
+def test_a_turn_the_harness_wrote_isnt_the_persons(claude, api, text):
+    entries = review(SID, "floor")
+    entries.insert(3, person(text))
+    claude(entries)
     assert design_trace.share(SESSION)["sent"]
-    assert "hello" not in gzip.decompress(base64.b64decode(uploads(api)[0]["gzipBase64"])).decode()
+    assert sent(api) == FLOOR
 
 
 @pytest.mark.parametrize("over", [{"transcriptSharing": "off"}, {"transcriptSharing": "ask"}, {"transcriptSharing": None}, {"finalizedAt": None}])
 def test_nothing_is_sent_unless_sharing_is_on_and_the_review_is_finalized(claude, api, over):
-    claude(log(*CALLS["the CLI"]))
+    claude(review(SID, "floor"))
     assert not design_trace.share({**SESSION, **over})["sent"]
     assert api.calls == []
 
 
 def test_no_other_log_is_searched_for(claude, api):
-    claude(log(*CALLS["the CLI"]), name="another-session")
+    claude(review(SID, "floor"), name="another-session")
     assert "wasn't found" in design_trace.share(SESSION)["reason"]
     claude([person("something else")])
     assert "doesn't mention this review" in design_trace.share(SESSION)["reason"]
@@ -117,17 +189,28 @@ def test_another_agents_log_is_sent_only_when_its_named(claude, api, monkeypatch
     monkeypatch.setenv("CODEX_SANDBOX", "seatbelt")
     assert "--file" in design_trace.share(SESSION)["reason"]
     path = tmp_path / "rollout.jsonl"
-    path.write_text("".join(json.dumps({"type": "response_item", "payload": p}) + "\n" for p in [
-        {"type": "function_call", "name": "stationhouse__design_start", "arguments": "{}"},
-        {"type": "function_call_output", "output": SID},
-        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "five points"}]},
-        {"type": "function_call", "name": "stationhouse__design_finalize", "arguments": "{}"}]))
+
+    def write(*said):
+        path.write_text("".join(json.dumps(e) + "\n" for e in [
+            {"type": "turn_context", "payload": {"model": "gpt-6.3"}},
+            *({"type": "response_item", "payload": p} for p in [
+                {"type": "function_call", "call_id": "c1", "name": "stationhouse__design_start", "arguments": "{}"},
+                {"type": "function_call_output", "call_id": "c1", "output": SID},
+                *({"type": "message", "role": "user", "content": [{"type": "input_text", "text": t}]} for t in said),
+                {"type": "local_shell_call", "call_id": "c2", "action": {"command": ["stationhouse", "design", "finalize", "D.md"]}},
+                {"type": "local_shell_call_output", "call_id": "c2", "output": f"Design-Session: {SID}"},
+                {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "AFTER"}]}])]))
+
+    write()
+    assert "nothing of this review" in design_trace.share(SESSION, "codex", str(path))["reason"], "the model's line alone isn't a transcript"
+    write("five points")
     assert design_trace.share(SESSION, "codex", str(path))["sent"]
-    assert "five points" in gzip.decompress(base64.b64decode(uploads(api)[0]["gzipBase64"])).decode()
+    text = gzip.decompress(base64.b64decode(uploads(api)[0]["gzipBase64"])).decode()
+    assert "five points" in text and "gpt-6.3" in text and "AFTER" not in text
 
 
 def test_a_refused_upload_is_a_reason_not_a_failure(claude, api):
-    claude(log(*CALLS["the CLI"]))
+    claude(review(SID, "floor"))
     api.routes[("POST", TRACES)] = (409, {"error": "This review's transcript isn't shared."})
     assert design_trace.share(SESSION) == {"sent": False, "reason": "This review's transcript isn't shared."}
 
@@ -135,7 +218,7 @@ def test_a_refused_upload_is_a_reason_not_a_failure(claude, api):
 @pytest.mark.parametrize("flags, sent", [([], 1), (["--no-trace"], 0)])
 def test_design_finalize_shares_it_unless_told_not_to(claude, api, tmp_path, capsys, monkeypatch, flags, sent):
     monkeypatch.chdir(tmp_path)
-    claude(log(*CALLS["the CLI"]))
+    claude(review(SID, "floor"))
     (tmp_path / "D.md").write_text("# Claim\nx\n")
     api.routes[("POST", f"/api/v1/design/sessions/{SID}/finalize")] = (200, {"marker": f"Design-Session: {SID}", "session": SESSION, "verdict": None})
     assert cli.main(["design", "finalize", "D.md", "--session", SID, *flags]) in (0, None)
@@ -145,7 +228,7 @@ def test_design_finalize_shares_it_unless_told_not_to(claude, api, tmp_path, cap
 
 def test_attach_trace_shares_it_without_asking(claude, api, capsys):
     # What the hosted server's design.finalize has the agent run: no terminal to answer in.
-    claude(log(*CALLS["the hosted server's tools"]))
+    claude(review(SID, "floor", HOSTED))
     api.routes[("GET", f"/api/v1/design/sessions/{SID}")] = (200, {"session": SESSION, "rounds": []})
     assert cli.main(["design", "attach-trace", "--session", SID]) in (0, None)
     assert "Transcript shared" in capsys.readouterr().out
@@ -154,13 +237,16 @@ def test_attach_trace_shares_it_without_asking(claude, api, capsys):
     assert len(uploads(api)) == 1
 
 
-def test_the_notice_is_given_when_a_review_starts(api, signed_in, monkeypatch, capsys):
-    monkeypatch.setattr(wizard, "start", lambda *_: SESSION)
+def test_the_notice_is_given_when_a_review_starts_and_the_platform_told_so(api, signed_in, monkeypatch, capsys):
     monkeypatch.setattr(cli, "_repo_args", lambda _args: ("github:a/b", None, None))
+    api.routes[("POST", "/api/v1/design/sessions")] = (201, {"session": SESSION})
     cli.main(["design", "start", "t"])
     out = capsys.readouterr().out
+    assert api.calls[-1]["body"]["transcriptNotice"] == design_trace.TRACE_NOTICE_VERSION
     assert design_trace.TRACE_NOTICE in out and f"turn sharing off at https://x/wizard/{SID}" in out
-    monkeypatch.setattr(wizard, "start", lambda *_: {**SESSION, "transcriptSharing": "ask"})
+    cli.main(["--json", "design", "start", "t"])
+    assert json.loads(capsys.readouterr().out)["transcriptNotice"] == design_trace.notice(SESSION)
+    api.routes[("POST", "/api/v1/design/sessions")] = (201, {"session": {**SESSION, "transcriptSharing": "ask"}})
     cli.main(["design", "start", "t"])
     assert "transcript" not in capsys.readouterr().out
 

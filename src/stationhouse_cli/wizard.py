@@ -409,7 +409,10 @@ def remembered(repo: str, branch: str | None) -> str | None:
 
 
 def start(repo: str, branch: str | None, title: str, project_id: str | None = None) -> dict:
-    body = {"repo": repo, "branch": branch, "title": title, **({"projectId": project_id} if project_id else {})}
+    from . import design_trace
+    # Both callers give the contributor the transcript notice (design_trace.notice), so the session is opened under it.
+    body = {"repo": repo, "branch": branch, "title": title, "transcriptNotice": design_trace.TRACE_NOTICE_VERSION,
+            **({"projectId": project_id} if project_id else {})}
     session = request("POST", "/api/v1/design/sessions", body)["session"]
     remember(repo, branch, session["id"])
     return session

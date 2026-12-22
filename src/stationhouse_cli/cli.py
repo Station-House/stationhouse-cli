@@ -1430,9 +1430,10 @@ def _session_id(args) -> str:
 def cmd_design_start(args):
     repo, project_id, branch = _repo_args(args)
     session = wizard.start(repo, branch, " ".join(args.title), project_id)
-    _emit(args, {"session": session}, lambda d: print(
+    notice = design_trace.notice(session)
+    _emit(args, {"session": session, **({"transcriptNotice": notice} if notice else {})}, lambda d: print(
         f"Started design review {session['id']} for {repo}{' (' + branch + ')' if branch else ''}.\n"
-        + (f"\n{design_trace.notice(session)}\n\n" if design_trace.notice(session) else "") +
+        + (f"\n{notice}\n\n" if notice else "") +
         f"Next: stationhouse design round <design file>"))
 
 
@@ -1488,6 +1489,8 @@ def cmd_design_answer(args):
     if not waiting:
         print("No round is waiting for answers. Submit the next round with: stationhouse design round <file>")
         return 0
+    if waiting["n"] == 1 and design_trace.notice(full["session"]):
+        print(design_trace.notice(full["session"]) + "\n")
     print(wizard.describe_round(waiting))
     print(f"\nType each answer; finish it with an empty line. At least {wizard.MIN_ANSWER} characters, or \"n/a: <why>\".")
     answers = {}
@@ -1548,7 +1551,7 @@ def cmd_design_finalize(args):
     if auto_run:
         res = {**res, "autoRun": auto_run}
     if assess.detect_agent(os.environ, assess.parent_process, os.getpid())[0] != "none":
-        res = {**res, "transcript": {"sent": False, "reason": "--no-trace"} if args.no_trace else design_trace.share(res["session"])}
+        res = {**res, "transcript": {"sent": False, "reason": "--no-trace"} if args.no_trace else design_trace.share(res["session"], finalizing=True)}
 
     def human(d):
         v = d.get("verdict")
@@ -2292,7 +2295,7 @@ def build_parser():
     fin.add_argument("--no-trace", action="store_true", help="don't share your coding agent's transcript of the review")
     at = wiz("attach-trace", cmd_design_attach_trace, "share your coding agent's transcript of a finalized review, unless you turned that off on its page")
     at.add_argument("--file", help="the agent's session log (default: under Claude Code, this session's own)")
-    at.add_argument("--agent", choices=assess.TRACE_AGENTS, help="the agent whose log --file is (default: the one this runs under)")
+    at.add_argument("--agent", choices=design_trace.AGENTS, help="the agent whose log --file is (default: the one this runs under)")
     g = add("gate", cmd_design_gate, "is this push an experiment, and was its design reviewed? (exit 2 = blocked)", under=dsub)
     g.add_argument("--repo", help="hf:owner/name or github:owner/name (default: from the git remote)")
     g.add_argument("--base", help="compare against this ref (default: origin's default branch)")

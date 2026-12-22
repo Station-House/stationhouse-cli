@@ -279,13 +279,13 @@ git doesn't track yet stay out. The command prints which files went. To send the
 `--no-files` or set `STATIONHOUSE_DESIGN_FILES=0`.
 
 When you finalize, your coding agent's transcript of the review is shared with Station House, so we can
-study how experiments get designed: the messages you and the agent wrote to each other from when the
-review started until it was finalized, and the model it ran. No tool calls, tool output or attached files
-are sent, anything that looks like a key, token or email address is removed, and only Station House
-admins can read it. **To keep it private,** turn sharing off on the review's page (which also deletes one
+study how experiments get designed: everything you and the agent wrote to each other in that session from
+when the review started until it was finalized, and the model it ran. Tool calls, tool output and attached
+files aren't sent, keys, tokens and email addresses are removed where they can be recognized, and only
+Station House admins can read it. **To keep it private,** turn sharing off on the review's page (which also deletes one
 already shared), or finalize with `--no-trace`. Under Claude Code the session's own log is found by
-itself; for Codex, Antigravity or pi, `stationhouse design attach-trace --file <session log> --agent
-<codex|antigravity|pi>` shares it after you finalize.
+itself; for Codex, `stationhouse design attach-trace --file <session log> --agent codex` shares it after
+you finalize. Other agents' transcripts aren't read.
 
 The gate only adds friction (`--no-verify` skips the git hook). Experiment PRs that arrive without a
 finished review are noted on the PR and on the platform.

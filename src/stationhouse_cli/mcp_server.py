@@ -67,13 +67,15 @@ def _answer_form(round_: dict):
     return create_model(f"Round{round_['n']}Answers", **fields)
 
 
-def _form_message(round_: dict) -> str:
+def _form_message(round_: dict, session: dict) -> str:
     fb = round_["feedback"]
     lines = [f"Station House design review, round {round_['n']} of {wizard.ROUNDS}: {round_.get('focus', '')}.", fb.get("summary", "")]
     if fb.get("blocking"):
         lines.append("Blocking: " + " ".join(b["issue"] for b in fb["blocking"]))
     lines.append(f"Answer each question in your own words (at least {wizard.MIN_ANSWER} characters, or \"n/a: <why>\").")
-    return "\n".join(lines)
+    # Once, before they answer anything: whoever answers here may never open the review's page.
+    told = design_trace.notice(session) if round_["n"] == 1 else None
+    return "\n".join([*lines, *(["", told] if told else [])])
 
 
 def _send_form(d: dict):
@@ -237,7 +239,7 @@ def build_server():
         if not (caps and caps.elicitation):
             return no_form
 
-        message = _form_message(round_)
+        message = _form_message(round_, session)
         for _attempt in range(3):
             try:
                 result = await ctx.elicit(message, _answer_form(round_))
@@ -258,7 +260,7 @@ def build_server():
                         raise
                     # The answer check found answers that don't commit to anything: ask again, saying what's missing.
                     problems = {p["id"]: p["problem"] for p in e.body["problems"]}
-                    message = _form_message(round_) + "\n\n" + str(e) + " " + "; ".join(f"{k}: {v}" for k, v in problems.items())
+                    message = _form_message(round_, session) + "\n\n" + str(e) + " " + "; ".join(f"{k}: {v}" for k, v in problems.items())
                     continue
                 done = saved["session"]["roundsAnswered"] >= wizard.ROUNDS
                 return {
@@ -273,7 +275,7 @@ def build_server():
                              "Revise the design file WITH the contributor using their answers, then call "
                              "design_submit_round again for the next round."),
                 }
-            message = _form_message(round_) + "\n\nPlease expand: " + "; ".join(f"{k}: {v}" for k, v in problems.items())
+            message = _form_message(round_, session) + "\n\nPlease expand: " + "; ".join(f"{k}: {v}" for k, v in problems.items())
         return {"round": round_["n"], "status": "incomplete", "answerUrl": session["answerUrl"],
                 "instructions": "The answers didn't pass three times. End your turn; the contributor can answer at the link."}
 
@@ -313,7 +315,7 @@ def build_server():
                "next": ("Show the contributor the closing review word for word (each stage, any open blockers, the "
                         "preregistration) and fix anything they want to before pushing. Then put this line in the PR "
                         f"description: {res['marker']}")}
-        out["transcript"] = design_trace.share(res["session"]) if share_transcript else {"sent": False, "reason": "the contributor said no"}
+        out["transcript"] = design_trace.share(res["session"], finalizing=True) if share_transcript else {"sent": False, "reason": "the contributor said no"}
         return out
 
     return server

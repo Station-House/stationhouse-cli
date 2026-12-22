@@ -166,9 +166,24 @@ def test_the_agent_passes_on_the_transcript_notice_and_shares_at_finalize(wizard
     assert design_trace.TRACE_NOTICE in out["transcriptNotice"] and "transcriptNotice" in out["next"]
 
     shared = []
-    monkeypatch.setattr(design_trace, "share", lambda session: shared.append(session) or {"sent": True})
+    monkeypatch.setattr(design_trace, "share", lambda session, finalizing: shared.append((session, finalizing)) or {"sent": True})
     wizard_api.routes[("POST", f"/api/v1/design/sessions/{SID}/finalize")] = (200, {"marker": "m", "session": on, "verdict": None})
     _, out = call("design_finalize", {"draft_path": str(design_file), "session_id": SID})
-    assert out["transcript"] == {"sent": True} and shared == [on]
+    assert out["transcript"] == {"sent": True} and shared == [(on, True)]
     _, out = call("design_finalize", {"draft_path": str(design_file), "session_id": SID, "share_transcript": False})
     assert out["transcript"]["sent"] is False and len(shared) == 1
+
+
+def test_round_ones_form_gives_the_transcript_notice_itself(wizard_api, design_file):
+    from stationhouse_cli import design_trace
+    seen = []
+
+    async def elicit(_ctx, params):
+        seen.append(params.message)
+        return types.ElicitResult(action="accept", content={q["id"]: GOOD for q in QUESTIONS})
+
+    path = ("POST", f"/api/v1/design/sessions/{SID}/rounds")
+    for n, sharing in ((1, "on"), (2, "on"), (1, "off")):
+        wizard_api.routes[path] = (200, {"session": {**SESSION, "transcriptSharing": sharing}, "round": {**ROUND, "n": n}})
+        call("design_submit_round", {"draft_path": str(design_file), "session_id": SID}, elicit)
+    assert [design_trace.TRACE_NOTICE in message for message in seen] == [True, False, False]
