@@ -66,20 +66,21 @@ def _command_step(command) -> str | None:
     heredoc, an echo, a commit message) isn't one, nor one asking for --help."""
     if isinstance(command, list) and all(isinstance(word, str) for word in command):
         # Codex's usual shape: ["bash", "-lc", "<the command line>"].
-        if len(command) == 3 and os.path.basename(command[0]) in ("bash", "sh", "zsh") and re.fullmatch(r"-[a-z]*c", command[1]):
+        if len(command) == 3 and os.path.basename(command[0]) in ("bash", "sh", "zsh") and re.fullmatch(r"-[a-z]*c[a-z]*", command[1]):
             return _command_step(command[2])
-        words = command
+        runs = [command]  # Run with no shell: its words are only words.
     else:
-        words = assess._tokens(command) if isinstance(command, str) else None
-    runs, run = [], []
-    for word in words or []:
-        if word in ("&&", ";"):
-            runs, run = [*runs, run], []
-        else:
-            run.append(word)
-    for argv in [*runs, run]:
+        runs = [[]]
+        for word in (assess._tokens(command) if isinstance(command, str) else None) or []:
+            if word in ("&&", ";"):
+                runs.append([])
+            else:
+                runs[-1].append(word)
+    for argv in runs:
+        # What its output is piped to, or runs if it fails (`| tail`, `|| true`), doesn't change that it ran.
+        argv = argv[: next((n for n, word in enumerate(argv) if word in ("|", "||")), len(argv))]
         argv = assess._without_redirections(argv) or []
-        if not argv or os.path.basename(argv[0]) not in assess.PROGRAMS or {"-h", "--help", "|", "||", "&"} & set(argv):
+        if not argv or os.path.basename(argv[0]) not in assess.PROGRAMS or {"-h", "--help", "&"} & set(argv):
             continue
         rest = [word for word in argv[1:] if word != "--json"]
         if rest[:1] == ["design"] and rest[1:2] in (["start"], ["finalize"]):
@@ -163,8 +164,8 @@ def share(session: dict, agent: str | None = None, log: str | None = None, final
         return _share(session, agent, log, finalizing)
     except ApiError as e:
         return {"sent": False, "reason": str(e)}
-    except (OSError, ValueError) as e:
-        return {"sent": False, "reason": f"the transcript couldn't be read: {e}"}
+    except Exception as e:  # noqa: BLE001 - the design is finalized whatever happens here
+        return {"sent": False, "reason": f"the transcript couldn't be read: {e or type(e).__name__}"}
 
 
 def _share(session: dict, agent: str | None, log: str | None, finalizing: bool) -> dict:

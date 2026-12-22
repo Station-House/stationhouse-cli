@@ -163,10 +163,11 @@ def test_only_calls_count_not_what_mentions_them(claude, api):
     ("stationhouse design finalize D.md", "finalize"), ("sth --json design finalize D.md 2>&1", "finalize"),
     ("cd x && stationhouse design start 'a && b'", "start"), (["bash", "-lc", "/usr/local/bin/stationhouse design finalize D.md"], "finalize"),
     (["stationhouse", "design", "start", "t"], "start"),
+    ("stationhouse design finalize D.md 2>&1 | tail -20", "finalize"), ("stationhouse design finalize D.md || true", "finalize"),
     ("stationhouse design finalize --help && git log -1", None), ("echo 'stationhouse design finalize D.md' && git log -1", None),
     ("cat <<EOF\nstationhouse design finalize D.md\nEOF", None), ("git commit -m 'note; stationhouse design finalize'", None),
     ("stationhouse design status", None), ("echo x | stationhouse design finalize", None), ("stationhouse design finalize 'unclosed", None),
-    (["bash", 3], None), (None, None)])
+    (["printf", "%s", ";", "stationhouse", "design", "finalize"], None), (["bash", 3], None), (None, None)])
 def test_a_command_counts_only_when_its_run(command, step):
     assert design_trace._command_step(command) == step
 
@@ -235,6 +236,13 @@ def test_another_agents_log_is_sent_only_when_its_named(claude, api, monkeypatch
     assert design_trace.share(SESSION, "codex", str(path))["sent"]
     text = gzip.decompress(base64.b64decode(uploads(api)[0]["gzipBase64"])).decode()
     assert "five points" in text and "gpt-6.3" in text and "AFTER" not in text
+
+
+def test_a_log_that_makes_no_sense_never_fails_the_finalize(claude, api):
+    broken = ran(PLUGIN[0], {}, SID)
+    broken[0]["message"]["content"][0]["id"] = broken[1]["message"]["content"][0]["tool_use_id"] = {"not": "an id"}
+    claude(broken)
+    assert "couldn't be read" in design_trace.share(SESSION, finalizing=True)["reason"]
 
 
 def test_a_refused_upload_is_a_reason_not_a_failure(claude, api):
