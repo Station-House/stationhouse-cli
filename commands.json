@@ -102,6 +102,12 @@
     "prs": [],
     "release": [],
     "research": [],
+    "rounds": [
+      "draft",
+      "list",
+      "signup",
+      "template"
+    ],
     "self-update": [],
     "sessions": [],
     "share": [],
