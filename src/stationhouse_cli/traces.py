@@ -33,6 +33,9 @@ SECRET_PATTERNS = [
     re.compile(r"\bhf_[A-Za-z0-9]{20,}"),
     re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"),
+    # GitHub's newer tokens hold a JWT (ghs_<App ID>_<JWT>, about 520 characters: the App installation tokens since April 2026, the
+    # others may follow), so dots, dashes and more underscores: GitHub's own pattern for both forms, but for a last dot, a sentence's.
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9._-]{35,}[A-Za-z0-9_-]"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
     re.compile(r"\bcfat_[A-Za-z0-9_-]{20,}"),
     re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
@@ -40,7 +43,8 @@ SECRET_PATTERNS = [
     # A password in a URL (postgres://user:password@host), and HTTP Basic credentials.
     re.compile(r"://[^\s/:@\"']*:(?P<v>[^\s/@\"']+)@"),
     re.compile(r"\bauthorization\\*[\"']?\s*[:=]\s*\\*[\"']?basic\s+(?P<v>[A-Za-z0-9+/=_-]{6,})", re.I),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
+    # A JWT, after an underscore too (a prefix we don't know).
+    re.compile(r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
     re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
     # NAME_KEY=value pairs, the simple form: an unquoted or once-quoted run of 8+ characters after the
     # name. Its matches are redacted beside KEY_VALUE's (scrub takes the union), so the scrub never
