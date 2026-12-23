@@ -59,7 +59,7 @@ def test_list_after_a_review_says_it_is_sealed_and_passes_on_its_note(board, cap
     next(r for r in after["rounds"] if r["sid"] == "4101").update(reviewedAt="2026-12-23T12:00:00.000Z", reviewNote="Your review is on hold.")
     board.routes[("GET", BASE)] = (200, after)
     out = run(capsys, "rounds", "list")[1]
-    assert "you reviewed it; sealed until" in out and "\n    Your review is on hold.\n" in out
+    assert "you reviewed it\n    Your review is on hold.\n" in out
 
 
 def test_signup_takes_the_only_project_by_itself(board, capsys):

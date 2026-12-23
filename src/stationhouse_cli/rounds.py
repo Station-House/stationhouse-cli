@@ -121,7 +121,7 @@ def standing_line(standing: dict) -> str:
 
 def _status(r: dict) -> str:
     if r.get("reviewedAt"):
-        return "you reviewed it" + ("" if r["state"] == "ended" else f"; sealed until {_time(r['closesAt'])}")
+        return "you reviewed it" + ("" if r["state"] == "ended" or r.get("reviewNote") else f"; sealed until {_time(r['closesAt'])}")
     if r.get("yours"):
         return "you wrote it, so you can't review it"
     if r["state"] != "open":
