@@ -10,6 +10,7 @@
       "revealedAt": null,
       "revealPending": true,
       "mine": false,
+      "started": false,
       "blocked": "reveal-pending"
     }
   ],
@@ -34,7 +35,7 @@
       "video": {
         "title": "How to assess an incident",
         "length": "2:03",
-        "url": "https://pub-66f21e6f18f04eefa1b2858b873889ea.r2.dev/project-media/incident-assessments/assess.mp4"
+        "url": "https://media.stationhouse.ai/project-media/incident-assessments/assess.mp4"
       },
       "tips": [
         {
