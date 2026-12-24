@@ -62,9 +62,25 @@ def test_list_after_a_review_says_it_is_sealed_and_passes_on_its_note(board, cap
     assert "you reviewed it\n    Your review is on hold.\n" in out
 
 
+PRIVACY = ("Your reviews appear without your name. The engine's log records them under a code that doesn't say who you are. "
+           "Only Stationhouse can read that log today. If we ever open it, people could tell which reviews come from the same person.")
+
+
+def test_how_reviews_are_recorded_is_said_before_a_signup(board, capsys, monkeypatch):
+    assert f"Before you sign up: {PRIVACY}\n" in run(capsys, "rounds", "list")[1]
+    assert sends(board) == []
+    # also by `signup` itself, before it asks for anything to be done, and never in the JSON
+    said = []
+    monkeypatch.setattr("stationhouse_cli.rounds._call", lambda *a: said.append(capsys.readouterr().err) or fixture("review-rounds-signup"))
+    code, out, err = run(capsys, "rounds", "signup", "practice", "--json")
+    assert (code, said, err) == (0, [f"{PRIVACY}\n\n"], "") and json.loads(out) == fixture("review-rounds-signup")
+    # who has signed up doesn't read it again
+    assert "without your name" not in run(capsys, "rounds", "list")[1]
+
+
 def test_signup_takes_the_only_project_by_itself(board, capsys):
-    code, out, _ = run(capsys, "rounds", "signup")
-    assert (code, out) == (0, "practice: signed up\n")
+    code, out, err = run(capsys, "rounds", "signup")
+    assert (code, out, err) == (0, "practice: signed up\n", f"{PRIVACY}\n\n")
     assert sends(board)[-1]["body"] == {"projectId": "practice"}
 
 

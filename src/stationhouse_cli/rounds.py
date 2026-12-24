@@ -20,6 +20,12 @@ from .client import ApiError, request
 BASE = "/api/v1/reviews"
 VOTES_STOP_BEFORE = timedelta(minutes=5)
 SCORE, CHANCE = "<0 to 10>", "<0 to 100, in percent>"
+# What a member reads before they sign up: the CTO's words (2026-12-24), the same on the site (`SIGN_UP_PRIVACY` in
+# src/components/review-rounds.tsx).
+SIGN_UP_PRIVACY = (
+    "Your reviews appear without your name. The engine's log records them under a code that doesn't say who you are. "
+    "Only Stationhouse can read that log today. If we ever open it, people could tell which reviews come from the same person."
+)
 STATES = {
     "new-version": "a new version is coming, so it takes no more reviews",
     "full": "every place is taken",
@@ -48,6 +54,8 @@ def signup(project: str | None) -> tuple[dict, str]:
         if len(projects) != 1:
             raise ApiError(f"Which project? {', '.join(projects)}" if projects else "No project has experiments to review right now.")
         project = projects[0]
+    # On stderr, so that --json stays JSON.
+    print(SIGN_UP_PRIVACY + "\n", file=sys.stderr, flush=True)
     return _call("POST", "/enroll", {"projectId": project}), project
 
 
@@ -150,7 +158,10 @@ def render(board: dict) -> None:
         if r.get("url"):
             print(f"    {r['url']}")
     print()
-    for standing in board.get("standings") or []:
+    standings = board.get("standings") or []
+    for standing in standings:
         print(standing_line(standing))
+    if any(s["state"] == "none" for s in standings):
+        print(f"\nBefore you sign up: {SIGN_UP_PRIVACY}")
     print("\nTo review one: stationhouse rounds template <round> > review.json, fill it in, "
           "then stationhouse rounds draft --file review.json")
