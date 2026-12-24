@@ -61,7 +61,7 @@ def secure_platform_url(url: str) -> str:
     parts = urllib.parse.urlsplit(url)
     if parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in LOCAL_HOSTS):
         return url
-    raise AuthError(f"{url} isn't https. Station House signs in only over https "
+    raise AuthError(f"{url} isn't https. Stationhouse signs in only over https "
                     "(plain http only for localhost). Check STATIONHOUSE_API_URL.")
 
 
@@ -105,7 +105,7 @@ def is_platform_page(url: str) -> bool:
 def normalize_email(email: str) -> str:
     email = (email or "").strip().lower()
     if not EMAIL_PATTERN.match(email):
-        raise AuthError("Enter the email address of your Station House account.")
+        raise AuthError("Enter the email address of your Stationhouse account.")
     return email
 
 
@@ -148,7 +148,7 @@ def _same_platform(creds: dict) -> str:
     (STATIONHOUSE_API_URL). AuthError otherwise, so the session never goes to another host."""
     issued_by = creds.get("api_url")
     if issued_by != config.api_url():
-        raise AuthError(f"You're signed in to {issued_by or 'another Station House'}, not {config.api_url()}. "
+        raise AuthError(f"You're signed in to {issued_by or 'another Stationhouse'}, not {config.api_url()}. "
                         "Run `stationhouse login` to sign in there.")
     return issued_by
 
@@ -217,7 +217,7 @@ def wait_for_device_login(code: dict) -> str:
                 raise PlatformUnreachable(f"{config.api_url()} answered {status}")
         except PlatformUnreachable as e:
             if clock() >= deadline:
-                raise AuthError(f"{e}. The code ran out while Station House couldn't be reached: "
+                raise AuthError(f"{e}. The code ran out while Stationhouse couldn't be reached: "
                                 "run `stationhouse login` again.") from None
             wait = min(wait * 2, MAX_RETRY_SECONDS)
             continue
@@ -244,9 +244,9 @@ def _better_auth_jwt(session_token: str) -> str:
     if status == 401:
         raise AuthError("Your session has expired. Run `stationhouse login`.")
     if status == 403:  # e.g. the account was disabled: the platform says why
-        raise AuthError(out.get("message") or "Station House refused to sign you in.")
+        raise AuthError(out.get("message") or "Stationhouse refused to sign you in.")
     if status == 404:  # the platform signs in with Cognito again (rolled back)
-        raise AuthError("This Station House doesn't take this sign-in anymore. Run `stationhouse login`.")
+        raise AuthError("This Stationhouse doesn't take this sign-in anymore. Run `stationhouse login`.")
     if status != 200 or not out.get("token"):
         raise AuthError(f"Couldn't refresh your session: the server answered {status}.")
     return out["token"]
@@ -274,7 +274,7 @@ def sign_out(creds: dict | None) -> str | None:
     try:
         _same_platform(creds)
     except AuthError:
-        return (f"Your session at {creds.get('api_url') or 'another Station House'} wasn't ended there, since "
+        return (f"Your session at {creds.get('api_url') or 'another Stationhouse'} wasn't ended there, since "
                 f"this command would talk to {config.api_url()}. It ends when it expires.")
     try:
         _auth_call("POST", "/sign-out", {}, bearer=creds["refresh_token"])
@@ -294,14 +294,14 @@ def login(email: str, password: str) -> dict:
     try:
         user.authenticate(password=password)
     except ForceChangePasswordException:
-        raise AuthError("This account must set a new password first. Sign in on the Station House website.") from None
+        raise AuthError("This account must set a new password first. Sign in on the Stationhouse website.") from None
     except Exception as e:  # botocore ClientError: wrong password, unconfirmed account, unknown user
         code = getattr(e, "response", {}).get("Error", {}).get("Code", "")
         if code in ("NotAuthorizedException", "UserNotFoundException"):
             raise AuthError("Wrong email or password. Accounts don't always have a password: "
                             "`stationhouse login` emails you a code instead.") from None
         if code == "UserNotConfirmedException":
-            raise AuthError("This account's email isn't confirmed yet. Confirm it on the Station House website.") from None
+            raise AuthError("This account's email isn't confirmed yet. Confirm it on the Stationhouse website.") from None
         raise AuthError(f"Couldn't sign in: {code or type(e).__name__}") from None
     creds = _credentials(email, {"access_token": user.access_token, "id_token": user.id_token}, user.refresh_token)
     save_credentials(creds)
@@ -331,7 +331,7 @@ def _sign_in_post(target: str, body: dict) -> dict:
             raise AuthError("That code has expired or the sign-in has timed out. "
                             "Run `stationhouse login` for a new one.") from None
         if code == "UserNotConfirmedException":
-            raise AuthError("This account's email isn't confirmed yet. Confirm it on the Station House website.") from None
+            raise AuthError("This account's email isn't confirmed yet. Confirm it on the Stationhouse website.") from None
         if code in ("LimitExceededException", "TooManyRequestsException"):
             raise AuthError("Too many sign-in attempts. Wait a few minutes and try again.") from None
         raise AuthError(f"Couldn't sign in: {code or e.code}") from None

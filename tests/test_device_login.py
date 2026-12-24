@@ -352,7 +352,7 @@ def test_gives_up_when_the_code_runs_out_while_the_connection_is_down(api, monke
     api.routes[("POST", "/api/auth/device/code")] = (200, device_code(api, expires_in=12))
     flaky(monkeypatch, [urllib.error.URLError("Network is unreachable")] * 10)
     code, _, err = run(capsys, "login")
-    assert code == 1 and "ran out while Station House couldn't be reached" in err and "stationhouse login" in err
+    assert code == 1 and "ran out while Stationhouse couldn't be reached" in err and "stationhouse login" in err
     assert "Traceback" not in err and load_credentials() is None
 
 
@@ -510,4 +510,4 @@ def test_a_broken_connection_anywhere_is_a_message_not_a_traceback(monkeypatch, 
         raise ssl.SSLError("record layer failure")
     monkeypatch.setattr(cli, "cmd_whoami", breaks)
     code, _, err = run(capsys, "whoami")
-    assert code == 1 and "connection to Station House failed" in err
+    assert code == 1 and "connection to Stationhouse failed" in err

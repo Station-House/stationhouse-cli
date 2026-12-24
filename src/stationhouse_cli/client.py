@@ -131,5 +131,5 @@ def _message(code: int, body: dict) -> str:
     if code == 401:
         return text or "Not signed in, or your session expired. Run `stationhouse login`."
     if code == 404 and not text:
-        return "This Station House server doesn't support that yet."
+        return "This Stationhouse server doesn't support that yet."
     return text or f"The server answered {code}."

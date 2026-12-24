@@ -94,4 +94,4 @@ def welcome(json_output: bool) -> None:
         sys.stdout.write("\n")  # Ctrl-C skips the train, not the command you ran
     except (OSError, ValueError):
         return
-    sys.stdout.write("Welcome to Station House.\n\n")
+    sys.stdout.write("Welcome to Stationhouse.\n\n")

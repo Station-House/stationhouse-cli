@@ -29,7 +29,7 @@ def fetch(project: str | None = None, kind: str | None = None) -> dict:
         data = request("GET", "/api/v1/me/inbox", query=query or None) or {}
     except ApiError as e:
         if e.status == 404 and not e.body.get("error"):
-            raise ApiError("This Station House server doesn't have the Inbox yet.", 404) from None
+            raise ApiError("This Stationhouse server doesn't have the Inbox yet.", 404) from None
         raise
     return numbered(data)
 

@@ -1,11 +1,11 @@
 ---
 name: stationhouse
-description: See the Station House projects the contributor can see and who is working on what in them, find work, find PRs to review, see what's waiting on them (feedback on their PRs, replies, mentions), see what's happening on a task, claim or release a task, move a task to Doing or In review, comment on one, propose a task or a subtask, request a new task, or help assess an incident blind (`stationhouse assess`) for the signed-in contributor, using the `stationhouse` CLI. Use when asked "what should I do", "what should I work on", "anything waiting on me", "who is on X", "what's happening on X", "find me a PR to review", "claim X", "add a subtask to X", "can we have a task for Y", "am I on anything", or "help me assess an incident".
+description: See the Stationhouse projects the contributor can see and who is working on what in them, find work, find PRs to review, see what's waiting on them (feedback on their PRs, replies, mentions), see what's happening on a task, claim or release a task, move a task to Doing or In review, comment on one, propose a task or a subtask, request a new task, or help assess an incident blind (`stationhouse assess`) for the signed-in contributor, using the `stationhouse` CLI. Use when asked "what should I do", "what should I work on", "anything waiting on me", "who is on X", "what's happening on X", "find me a PR to review", "claim X", "add a subtask to X", "can we have a task for Y", "am I on anything", or "help me assess an incident".
 ---
 
 # stationhouse: who is doing what
 
-The `stationhouse` CLI (alias `sth`) talks to the Station House platform as the signed-in
+The `stationhouse` CLI (alias `sth`) talks to the Stationhouse platform as the signed-in
 contributor. Many people can be on one task; claiming never locks it.
 
 These commands are for you, the coding agent: each returns plain facts from the platform (add
@@ -104,7 +104,7 @@ stationhouse mine [--all]
 
 ## Projects
 
-Station House has several projects, and tasks live inside them. Nothing is assumed: run
+Stationhouse has several projects, and tasks live inside them. Nothing is assumed: run
 `stationhouse projects --json` to see the ones the contributor can see (`current` is the one they
 picked, if any). Project-wide commands (`find-work`, `explore`, `unclaimed`, `prs`, `task request`)
 work in `--project <id>` if given, else the picked one, else the only one; with several and none
@@ -272,7 +272,7 @@ of the incident of your own making, since those are your reading of it.
 ### 4. Research with them, blind only to the other assessments
 
 **The blind:** until the incident is revealed, don't look for, open or discuss anyone else's
-assessment of it, whether on Station House or anywhere else, and don't share the contributor's. If a
+assessment of it, whether on Stationhouse or anywhere else, and don't share the contributor's. If a
 page you're reading turns out to hold one, stop, and say so.
 
 Everything else is open to them, and you can help: Gutenberg wants assessors to use the primary
@@ -298,10 +298,12 @@ open the incident again first (`assess show <n> --json`). If all three were in a
 the incident as their comment instead, and isn't counted. Say so.
 
 Their agent's transcript goes with the assessment only if **the contributor** agreed, on the site, in
-their browser (`stationhouse assess consent` prints whether they have, and the page). **You never give
-that consent, and can't**: don't open that page for them, click it, or try to set it any other way. If
-`submit` says the transcript wasn't attached for want of consent, pass on the page it names and say
-it's optional; the assessment is in either way. What's sent is only the stretch from your `assess next`
+their browser (`stationhouse assess consent` prints whether they have). The site has no switch for it
+at the moment, so nobody new can agree: don't send the contributor to a page for it, and don't look
+for one. **You never give that consent, and can't**: don't try to set it any way. If `submit` says the
+transcript wasn't attached for want of consent, say that there's nothing for them to do; the
+assessment is in either way. For a contributor who agreed earlier, a transcript is still sent
+(`--no-trace` on `assess submit` sends none). What's sent is only the stretch from your `assess next`
 or `assess show` of that incident to its `assess submit` (run both yourself, as shell commands, in this
 session), and of it only what you and the contributor wrote to each other: no tool calls or their
 output. Under Claude Code your session's log is found by itself; under Codex, Antigravity or pi, it's
@@ -319,7 +321,7 @@ new|check|guide`. It's installed alongside this one.
 ## Errors
 
 - `error: You aren't signed in` or `session has expired`: ask the human to run `stationhouse login`.
-- `This Station House server doesn't support that yet`: the platform hasn't shipped that command;
+- `This Stationhouse server doesn't support that yet`: the platform hasn't shipped that command;
   tell the contributor and don't retry.
 - `<project> hasn't moved to project management yet`: it's a catalog project; use the catalog
   commands (`unclaimed`, `claim <task-id>`, `task request`).

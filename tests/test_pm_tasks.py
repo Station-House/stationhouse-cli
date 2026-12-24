@@ -552,7 +552,7 @@ def test_a_server_without_page_follows_says_so(marin, capsys):
     marin.routes[("GET", f"{BASE}/tasks/2")] = (200, task)
     marin.routes[("PUT", _page(task))] = (404, {})
     code, _, err = run(capsys, "follow", "2")
-    assert code == 1 and err == "error: This Station House server can't follow tasks yet.\n"
+    assert code == 1 and err == "error: This Stationhouse server can't follow tasks yet.\n"
 
 
 def test_a_missing_task_number_is_not_found(marin, capsys):

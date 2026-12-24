@@ -16,8 +16,8 @@ from datetime import datetime
 from importlib import resources
 from pathlib import Path
 
-from . import (__version__, activity_log, assess, chat, config, design, discussions, email_switches, explore as explore_mod, following, gate, inbox, leads, messages, pm,
-               projects, research, sessions, share as share_mod, sources, today_feed, traces, train, updates, upgrade, versioncheck, wizard, work)
+from . import (__version__, activity_log, assess, chat, config, design, design_trace, discussions, email_switches, explore as explore_mod, following, gate, inbox, leads, messages, pm,
+               projects, research, sessions, share as share_mod, sources, today_feed, train, updates, upgrade, versioncheck, wizard, work)
 from .auth import (AuthError, DeviceLoginUnavailable, WrongCodeError, current_credentials, device_login,
                    is_platform_page, login, login_with_email_code, normalize_email, request_email_code, sign_out)
 from .client import ApiError, NotFound, SignInRequired, UpgradeRequired, request, signed_in
@@ -56,8 +56,8 @@ def cmd_login(args):
             print(f"Signed in as {creds['email']}.")
             return
         except DeviceLoginUnavailable:
-            print("This Station House can't approve sign-ins in the browser yet, so we'll email you a code instead.")
-    email = normalize_email(args.email or input("Station House email: "))
+            print("This Stationhouse can't approve sign-ins in the browser yet, so we'll email you a code instead.")
+    email = normalize_email(args.email or input("Stationhouse email: "))
     if args.password:
         creds = login(email, getpass.getpass("Password: "))
     else:
@@ -83,7 +83,7 @@ def _show_device_code(code, open_browser=True):
     # The plain page, never the link with the code in it: the member types the code, so a link
     # someone else sends them can't carry one.
     url = code["verification_uri"]
-    print("To sign in, open this page in a browser where you're signed in to Station House:\n"
+    print("To sign in, open this page in a browser where you're signed in to Stationhouse:\n"
           f"\n    {url}\n\n"
           f"and enter this code:\n\n    {shown}\n\n"
           "Then check where the page says the request came from, and approve it.")
@@ -983,7 +983,7 @@ def cmd_neuron_mine(args):
     def human(d):
         me = d.get("me", {})
         if not me.get("github"):
-            print("Connect your GitHub account on your Station House profile to claim neurons.")
+            print("Connect your GitHub account on your Stationhouse profile to claim neurons.")
         held = [c for c in d.get("claims", []) if c.get("holder")]
         if not held:
             print("You don't hold any neurons.")
@@ -1177,7 +1177,7 @@ def cmd_chat(args):
         return
     signed_in = load_credentials() is not None
     where = project_fn()
-    chat.run(session, "Station House. Ask about the projects and tasks, or what to work on next. "
+    chat.run(session, "Stationhouse. Ask about the projects and tasks, or what to work on next. "
                       "/help lists commands, /exit leaves."
                       + (f"\nWorking in {where} (/project use <id> to switch)." if where else "\nAll your projects (/project use <id> to focus on one).")
                       + ("" if signed_in else "\nYou aren't signed in yet: type /login first.")
@@ -1406,7 +1406,7 @@ def _here():
     root = wizard.repo_root(".") or Path(".").resolve()
     project = wizard.project_repo(wizard.remote_repos(root))
     if not project:
-        raise ApiError("This folder isn't a clone of a Station House project repo. Pass --repo hf:owner/name or github:owner/name.")
+        raise ApiError("This folder isn't a clone of a Stationhouse project repo. Pass --repo hf:owner/name or github:owner/name.")
     return project["repo"], project.get("projectId"), wizard.current_branch(root)
 
 
@@ -1430,8 +1430,10 @@ def _session_id(args) -> str:
 def cmd_design_start(args):
     repo, project_id, branch = _repo_args(args)
     session = wizard.start(repo, branch, " ".join(args.title), project_id)
-    _emit(args, {"session": session}, lambda d: print(
+    notice = design_trace.notice(session)
+    _emit(args, {"session": session, **({"transcriptNotice": notice} if notice else {})}, lambda d: print(
         f"Started design review {session['id']} for {repo}{' (' + branch + ')' if branch else ''}.\n"
+        + (f"\n{notice}\n\n" if notice else "") +
         f"Next: stationhouse design round <design file>"))
 
 
@@ -1487,6 +1489,8 @@ def cmd_design_answer(args):
     if not waiting:
         print("No round is waiting for answers. Submit the next round with: stationhouse design round <file>")
         return 0
+    if waiting["n"] == 1 and design_trace.notice(full["session"]):
+        print(design_trace.notice(full["session"]) + "\n")
     print(wizard.describe_round(waiting))
     print(f"\nType each answer; finish it with an empty line. At least {wizard.MIN_ANSWER} characters, or \"n/a: <why>\".")
     answers = {}
@@ -1546,6 +1550,8 @@ def cmd_design_finalize(args):
     res = wizard.finalize(_session_id(args), text, _design_files(args, root, path))
     if auto_run:
         res = {**res, "autoRun": auto_run}
+    if assess.detect_agent(os.environ, assess.parent_process, os.getpid())[0] != "none":
+        res = {**res, "transcript": {"sent": False, "reason": "--no-trace"} if args.no_trace else design_trace.share(res["session"], finalizing=True)}
 
     def human(d):
         v = d.get("verdict")
@@ -1560,6 +1566,8 @@ def cmd_design_finalize(args):
                 print(f"  {k}: {p.get(k) or 'not stated'}")
             print()
         print(f"Finalized. Put this line in the PR description:\n{d['marker']}")
+        if d.get("transcript"):
+            print("\n" + design_trace.outcome_line(d["transcript"]))
         if wizard.auto_run_line(auto_run):
             print("\n" + wizard.auto_run_line(auto_run))
     _emit(args, res, human)
@@ -1581,22 +1589,9 @@ def cmd_design_gate(args):
 
 
 def cmd_design_attach_trace(args):
-    import sys
-    sid = _session_id(args)
-    prepared = traces.prepare(sid, Path(".").resolve(), args.file)
-    c = prepared["counts"]
-    print(f"Transcript: {prepared['path']} ({prepared['agent']})")
-    print(f"After redaction: {c.get('lines', 0)} entries; {c.get('secrets', 0)} keys/tokens/emails removed; "
-          f"{c.get('droppedFields', 0)} file-content fields dropped; {c.get('toolResultsTrimmed', 0)} tool outputs trimmed.")
-    print("\nStart of what would be sent:\n" + (traces.preview(prepared["text"]) or "(no messages)"))
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise ApiError("Attaching a transcript needs your yes in a terminal. Run this in a terminal window.")
-    if input("\nSend it to Station House (admins only can read it)? [y/N] ").strip().lower() not in ("y", "yes"):
-        print("Not sent.")
-        return 0
-    res = traces.upload(sid, prepared, "cli-tty")
-    print(f"Attached ({res['bytes']} bytes gzipped).")
-    return 0
+    shared = design_trace.share(wizard.get(_session_id(args))["session"], args.agent, args.file)
+    _emit(args, {"transcript": shared}, lambda d: print(design_trace.outcome_line(d["transcript"])))
+    return 0 if shared["sent"] else 1
 
 
 # --- incident assessments -----------------------------------------------------------------------
@@ -1638,15 +1633,14 @@ def cmd_assess_template(args):
 
 
 def cmd_assess_consent(args):
-    # Read-only: the human gives or withdraws consent on the site, in their browser, never from here.
+    # Read-only: consent is the human's to give on the site, in their browser, never from here (the site has no switch now).
     _emit(args, assess.consent_status(), assess.render_consent)
 
 
-def _no_trace(why: str, url: str | None = None) -> dict:
+def _no_trace(why: str) -> dict:
     """The one line a transcript that wasn't attached gets, on stderr: the assessment is in regardless."""
-    line = f"Assessment submitted, transcript not attached: {why}"
-    print(line + (f" Your human can agree, in their browser: {url}" if url else ""), file=sys.stderr)
-    return {"sent": False, "reason": why, **({"consentUrl": url} if url else {})}
+    print(f"Assessment submitted, transcript not attached: {why}", file=sys.stderr)
+    return {"sent": False, "reason": why}
 
 
 def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
@@ -1667,7 +1661,7 @@ def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
         status = assess.consent_status()
         consent = status.get("consent") or {}
         if not status.get("current") or not consent.get("version"):
-            return _no_trace("your human hasn't agreed to share agent transcripts (only they can, on the site).", status.get("url"))
+            return _no_trace(assess.NO_CONSENT)
         if agent not in assess.TRACE_AGENTS and args.transcript:
             return _no_trace(f"--transcript needs --agent {'|'.join(assess.TRACE_AGENTS)}, the log's format.")
         if agent not in assess.TRACE_AGENTS:
@@ -1694,8 +1688,10 @@ def _assess_trace(args, res: dict, agent: str, session_id: str | None) -> dict:
         incident = assess.Incident(task_id, number)
         trace = assess.send_trace(assessment_id, incident, agent, log, consent["version"])
         if not trace["sent"]:
-            out = _no_trace(f"{trace['reason'].rstrip('.')}.", trace.get("consentUrl") if trace.get("code") == "traceConsentRequired" else None)
-            return {**trace, **out}
+            # The server's own refusal says "you can agree on the site": not while the site has no switch.
+            refused = trace.get("code") == "traceConsentRequired"
+            out = _no_trace(assess.NO_CONSENT if refused else f"{trace['reason'].rstrip('.')}.")
+            return {**{k: v for k, v in trace.items() if k != "consentUrl"}, **out}
         return trace
     except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001 - the assessment is in whatever happens here
         why = "interrupted." if isinstance(e, KeyboardInterrupt) else f"{str(e).rstrip('.') or type(e).__name__}."
@@ -1934,7 +1930,7 @@ def cmd_hooks_install(args):
     target.write_text(gate.PRE_PUSH_HOOK.format(command=command))
     os.chmod(target, target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     _emit(args, {"path": str(target)}, lambda d: print(
-        f"Installed the design gate as {target}. Experiment pushes to Station House projects now need a reviewed design."))
+        f"Installed the design gate as {target}. Experiment pushes to Stationhouse projects now need a reviewed design."))
 
 
 def cmd_mcp(args):
@@ -2028,7 +2024,7 @@ def _detail_args(sp, editing):
 def build_parser():
     p = argparse.ArgumentParser(
         prog="stationhouse",
-        description="Station House from the terminal. Asking something? Run `stationhouse` to chat with the "
+        description="Stationhouse from the terminal. Asking something? Run `stationhouse` to chat with the "
                     "assistant, or type the question: stationhouse what could I work on? The commands below "
                     "answer with plain facts (add --json), for scripts and coding agents to reason over.",
     )
@@ -2051,12 +2047,12 @@ def build_parser():
         sp.set_defaults(fn=fn)
         return sp
 
-    ch = project(add("chat", cmd_chat, "talk with the Station House assistant (also `stationhouse` on its own, "
+    ch = project(add("chat", cmd_chat, "talk with the Stationhouse assistant (also `stationhouse` on its own, "
                                        "or just type your question: stationhouse what could I work on?)", aliases=["ask"]))
     ch.add_argument("message", nargs="*", help="ask one question and exit, e.g. what could I work on?")
-    lg = add("login", cmd_login, "sign in: approve it in your browser, where you're signed in to Station House")
+    lg = add("login", cmd_login, "sign in: approve it in your browser, where you're signed in to Stationhouse")
     lg.add_argument("--email", help="sign in with a code emailed to this address instead (older accounts only)")
-    lg.add_argument("--password", action="store_true", help="sign in with your Station House password instead (older accounts only)")
+    lg.add_argument("--password", action="store_true", help="sign in with your Stationhouse password instead (older accounts only)")
     lg.add_argument("--no-browser", action="store_true", help="print the approval link without opening a browser")
     add("logout", cmd_logout, "forget the stored session")
     add("whoami", cmd_whoami, "who you are signed in as")
@@ -2145,7 +2141,7 @@ def build_parser():
     sh.add_argument("--edit", metavar="card-id", help="edit an existing shared experiment's title or visibility (with --title / --visibility)")
     sh.add_argument("--visibility", choices=list(share_mod.VISIBILITIES), help="with --edit: who sees it (link-only, project, or public)")
     sh.add_argument("--mine", action="store_true", help="list the experiments you've shared")
-    sh.add_argument("--report", metavar="SLUG", help="report a shared experiment page to the Station House team")
+    sh.add_argument("--report", metavar="SLUG", help="report a shared experiment page to the Stationhouse team")
     sh.add_argument("--reason", help="with --report: why you're reporting it")
     add("feed", cmd_feed, "Today's rows: News for you and Trending from Stationhouse")
     pr = project(add("prs", cmd_prs, "open PRs waiting for a review (not your own), unreviewed first"))
@@ -2274,7 +2270,7 @@ def build_parser():
     add("check", cmd_design_check, "check a design file: every stage filled in, a baseline named, ... (no model)",
         under=dsub).add_argument("path", nargs="?", default=".", help="the design file, or its folder")
     add("guide", cmd_design_guide, "how to design one, stage by stage", under=dsub)
-    project(add("review", cmd_design_review, "ask the Station House assistant to critique a design (signed in)",
+    project(add("review", cmd_design_review, "ask the Stationhouse assistant to critique a design (signed in)",
                 under=dsub)).add_argument("path", nargs="?", default=".", help="the design file, or its folder")
 
     def wiz(name, fn, help, path=False):
@@ -2293,10 +2289,13 @@ def build_parser():
     rd.add_argument("--no-files", action="store_true", help=no_files)
     wiz("answer", cmd_design_answer, "answer the waiting round yourself, in a terminal")
     wiz("status", cmd_design_status, "the review's rounds and answers")
-    wiz("finalize", cmd_design_finalize, "after round 3: record the design and get the Design-Session line for the PR",
-        path=True).add_argument("--no-files", action="store_true", help=no_files)
-    at = wiz("attach-trace", cmd_design_attach_trace, "optional: share this session's agent transcript (redacted; asks first)")
-    at.add_argument("--file", help="the transcript (default: the newest Claude Code/Codex log that mentions the session)")
+    fin = wiz("finalize", cmd_design_finalize, "after round 3: record the design and get the Design-Session line for the PR",
+              path=True)
+    fin.add_argument("--no-files", action="store_true", help=no_files)
+    fin.add_argument("--no-trace", action="store_true", help="don't share your coding agent's transcript of the review")
+    at = wiz("attach-trace", cmd_design_attach_trace, "share your coding agent's transcript of a finalized review, unless you turned that off on its page")
+    at.add_argument("--file", help="the agent's session log (default: under Claude Code, this session's own)")
+    at.add_argument("--agent", choices=design_trace.AGENTS, help="the agent whose log --file is (default: the one this runs under)")
     g = add("gate", cmd_design_gate, "is this push an experiment, and was its design reviewed? (exit 2 = blocked)", under=dsub)
     g.add_argument("--repo", help="hf:owner/name or github:owner/name (default: from the git remote)")
     g.add_argument("--base", help="compare against this ref (default: origin's default branch)")
@@ -2326,7 +2325,7 @@ def build_parser():
     asb.add_argument("--transcript", metavar="FILE",
                      help="the agent's session log to send the transcript from, in --agent's format (claude-code, codex, antigravity or pi); "
                           "without it, only a Claude Code session's own log is found")
-    add("consent", cmd_assess_consent, "whether your agent's transcripts go with your assessments, and the page where you agree (in your browser)",
+    add("consent", cmd_assess_consent, "whether your agent's transcripts go with your assessments (read-only; the site has no switch for it at the moment)",
         under=asub)
 
     act = project(add("activity", cmd_activity, "a project's updates and what happened: tasks completed, posts, milestones"))
@@ -2369,7 +2368,7 @@ def build_parser():
     upl = project(add("latest", cmd_update_latest, "a project's latest update", under=usub))
     upl.add_argument("project_id", nargs="?", metavar="project", help="the project (default: the one you work in)")
 
-    hk = sub.add_parser("hooks", help="git hooks for Station House project repos")
+    hk = sub.add_parser("hooks", help="git hooks for Stationhouse project repos")
     hsub = hk.add_subparsers(dest="hooks_cmd", required=True)
     hi = add("install", cmd_hooks_install, "add the design gate as this repo's git pre-push hook", under=hsub)
     hi.add_argument("--dir", default=".", help="the repo (default: here)")
@@ -2549,10 +2548,10 @@ def main(argv=None, questions=True):
         return 1
     except TimeoutError:
         # A call that got no answer in time, wherever it was made: say so, don't dump a traceback.
-        print("error: Station House didn't answer in time. Check your connection and try again.", file=sys.stderr)
+        print("error: Stationhouse didn't answer in time. Check your connection and try again.", file=sys.stderr)
         return 1
     except (ConnectionError, http.client.HTTPException, ssl.SSLError) as e:
-        print(f"error: the connection to Station House failed ({e or type(e).__name__}). Try again.", file=sys.stderr)
+        print(f"error: the connection to Stationhouse failed ({e or type(e).__name__}). Try again.", file=sys.stderr)
         return 1
     except EOFError:
         # No terminal to read from (a piped or background shell): say so, don't dump a traceback.

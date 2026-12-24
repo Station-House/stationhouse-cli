@@ -168,11 +168,13 @@ def test_submit_refuses_the_template_unfilled_before_sending_anything(incidents,
 
 # ---------------------------------------------------------------- consent
 
-def test_consent_only_says_where_the_human_gives_it(incidents, capsys):
+def test_consent_sends_nobody_to_a_page_with_no_switch(incidents, capsys):
     code, out, err = run(capsys, "assess", "consent")
     assert code == 0 and err == ""
     assert "you haven't agreed to share them" in out
-    assert f"Only you can change this, in your browser: {CONSENT_URL}" in out
+    assert "The site has no switch for this at the moment, so there's nothing to agree to and nothing for you to do." in out
+    # The API still names the page that had the switch: nobody is sent there.
+    assert CONSENT_URL not in out and "browser" not in out
     # It reads, and changes nothing: there's nothing an agent's shell could answer.
     assert [c["method"] for c in incidents.calls] == ["GET"]
 
@@ -180,6 +182,8 @@ def test_consent_only_says_where_the_human_gives_it(incidents, capsys):
 def test_consent_shows_the_humans_agreement(agreed, capsys):
     code, out, _ = run(capsys, "assess", "consent")
     assert code == 0 and f"you agreed ({fixture('incident-consent')['consent']['version']}," in out
+    # No switch to withdraw with either: the way to send none is said instead of the page.
+    assert "you can't withdraw there. `assess submit --no-trace` sends none." in out and CONSENT_URL not in out
     code, out, _ = run(capsys, "assess", "consent", "--json")
     assert json.loads(out) == fixture("incident-consent")
 
@@ -199,9 +203,9 @@ def test_submit_sends_the_answers_and_the_agent_and_prints_its_id_and_commitment
     [sent] = calls(incidents, "POST", f"{BASE}/{TASK}/assessment")
     assert sent["body"] == {"answers": MINE["answers"], "agent": "claude-code", "model": "claude-opus-5-5"}
     assert out.startswith(f"Assessment {MINE['id']} submitted. Its commitment: {MINE['provenance']['commitment']}\nIt's final.")
-    # The human never agreed: no transcript, never a question, and one line saying where they can agree.
-    assert err.strip() == ("Assessment submitted, transcript not attached: your human hasn't agreed to share agent transcripts "
-                           f"(only they can, on the site). Your human can agree, in their browser: {CONSENT_URL}")
+    # The human never agreed: no transcript, never a question, and one line that sends them nowhere (the site has no switch).
+    assert err.strip() == ("Assessment submitted, transcript not attached: your human hasn't agreed to share agent transcripts. "
+                           "The site has no switch for this at the moment, so there's nothing for them to do.")
     assert not calls(incidents, "POST", f"{BASE}/assessments/{MINE['id']}/trace")
 
 
@@ -229,13 +233,17 @@ def test_no_trace_sends_none_even_with_consent(agreed, capsys, answers_file):
     assert not calls(agreed, "GET", f"{BASE}/trace-consent")
 
 
-def test_when_the_server_refuses_for_want_of_consent_it_says_where_to_give_it(agreed, capsys, answers_file, work, monkeypatch):
+def test_when_the_server_refuses_for_want_of_consent_it_names_no_page(agreed, capsys, answers_file, work, monkeypatch):
     claude_here(monkeypatch, work)
     agreed.routes[("POST", f"{BASE}/assessments/{MINE['id']}/trace")] = (403, fixture("incident-trace-consent"))
     code, out, err = run(capsys, "assess", "submit", TASK, "--file", answers_file)
     assert code == 0 and "It's final." in out
-    assert err.strip().startswith("Assessment submitted, transcript not attached: You haven't agreed")
-    assert err.strip().endswith(f"Your human can agree, in their browser: {CONSENT_URL}")
+    # Not the server's "You can agree on the site", and not its consentUrl: the site has no switch.
+    assert err.strip() == ("Assessment submitted, transcript not attached: your human hasn't agreed to share agent transcripts. "
+                           "The site has no switch for this at the moment, so there's nothing for them to do.")
+    code, out, _ = run(capsys, "assess", "submit", TASK, "--file", answers_file, "--json")
+    trace = json.loads(out)["trace"]
+    assert trace["sent"] is False and trace["code"] == "traceConsentRequired" and "consentUrl" not in trace
 
 
 def test_where_transcripts_cant_be_stored_the_assessment_still_stands(agreed, capsys, answers_file, work, monkeypatch):

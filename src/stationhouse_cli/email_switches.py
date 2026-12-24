@@ -110,5 +110,5 @@ def render_set(kind: str, data: dict, out=print) -> None:
 
 def _older_server(e: ApiError) -> ApiError:
     if e.status == 404 and not e.body.get("error"):
-        return ApiError("This Station House server doesn't have `email` yet.", 404)
+        return ApiError("This Stationhouse server doesn't have `email` yet.", 404)
     return e

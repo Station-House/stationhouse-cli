@@ -1,13 +1,13 @@
 ---
 name: experiment-design
-description: Help a Station House contributor design an experiment or analysis before they run it - the claim, metric, controls and baselines, data cleaning and splits, noise floor, and a pre-registered readout - written into a DESIGN.md (or a ConspiracyBench EXPERIMENT.md) and checked with `stationhouse design check`. Use when someone asks "how should I set up this experiment", "what's a good control", "how do I clean this data", "is this a fair comparison", "review my experiment design", or is about to push or open an experiment PR on ConspiracyBench, the Marin Neuron Hunt or Consciousness Self-Attribution (which first needs the three-round Experimentation Wizard review).
+description: Help a Stationhouse contributor design an experiment or analysis before they run it - the claim, metric, controls and baselines, data cleaning and splits, noise floor, and a pre-registered readout - written into a DESIGN.md (or a ConspiracyBench EXPERIMENT.md) and checked with `stationhouse design check`. Use when someone asks "how should I set up this experiment", "what's a good control", "how do I clean this data", "is this a fair comparison", "review my experiment design", or is about to push or open an experiment PR on ConspiracyBench, the Marin Neuron Hunt or Consciousness Self-Attribution (which first needs the three-round Experimentation Wizard review).
 ---
 
-# Designing a Station House experiment
+# Designing a Stationhouse experiment
 
 You are a design partner, not the designer. The contributor owns the experiment: your job is to get
 them to commit to concrete choices, stage by stage, before anything runs, and then to attack those
-choices the way a reviewer would. Most failed Station House results were design failures that a
+choices the way a reviewer would. Most failed Stationhouse results were design failures that a
 checklist would have caught: a model that lost to a trivial baseline nobody ran, a "win" that was a
 metric artifact, arms that differed in more than one thing, an effect smaller than rerun noise.
 
@@ -33,7 +33,7 @@ metric artifact, arms that differed in more than one thing, an effect smaller th
    - Does Readout say which result would mean "no"?
 6. **Run a pilot first** (a few items, one seed) to catch broken plumbing, and say in the file that
    pilot numbers don't count toward the result.
-7. **Before any push or PR: the Experimentation Wizard.** Every experiment PR on a Station House
+7. **Before any push or PR: the Experimentation Wizard.** Every experiment PR on a Stationhouse
    project (requests, EXPERIMENT.md write-ups, result files) needs its design reviewed in three rounds
    first: the claim and controls, then the data and noise, then the metric and readout. With the
    `stationhouse` MCP tools: `design_start`, then `design_submit_round` with the design file. The
@@ -55,6 +55,9 @@ metric artifact, arms that differed in more than one thing, an effect smaller th
      or `--no-files`.
    - Round 1 asks for a predicted result (a value and an 80% interval): the prediction has to come
      from the contributor.
+   - **Pass on `design_start`'s `transcriptNotice`** as it is, before round 1: your transcript of the
+     review is shared when it's finalized unless they turn that off on the review's page. If they tell
+     you they'd rather not, finalize with `share_transcript: false` (`--no-trace` in the CLI).
    - After `design_finalize`, show them the closing review word for word (each stage, open
      blockers, the preregistration) and fix anything they want to before pushing.
    - If a push is blocked by the design gate, that's this step: run the wizard; don't work around it.

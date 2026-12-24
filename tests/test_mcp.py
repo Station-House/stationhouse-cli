@@ -155,3 +155,51 @@ def test_there_is_no_tool_for_submitting_answers():
             return [t.name for t in (await client.list_tools()).tools]
     assert sorted(anyio.run(run)) == ["design_finalize", "design_start", "design_status", "design_submit_round",
                                       "discard_draft", "draft_message", "list_messages", "read_thread", "send_draft"]
+
+
+def test_the_agent_passes_on_the_transcript_notice_and_shares_at_finalize(wizard_api, design_file, monkeypatch):
+    from stationhouse_cli import design_trace, wizard
+    on = {**SESSION, "transcriptSharing": "on", "finalizedAt": 5}
+    monkeypatch.setattr(wizard, "project_repo", lambda _repos: {"repo": SESSION["repo"], "projectId": None})
+    wizard_api.routes[("POST", "/api/v1/design/sessions")] = (201, {"session": on})
+    _, out = call("design_start", {"title": "t", "repo": SESSION["repo"]})
+    assert design_trace.TRACE_NOTICE in out["transcriptNotice"] and "transcriptNotice" in out["next"]
+
+    shared = []
+    monkeypatch.setattr(design_trace, "share", lambda session, finalizing: shared.append((session, finalizing)) or {"sent": True})
+    wizard_api.routes[("POST", f"/api/v1/design/sessions/{SID}/finalize")] = (200, {"marker": "m", "session": on, "verdict": None})
+    _, out = call("design_finalize", {"draft_path": str(design_file), "session_id": SID})
+    assert out["transcript"] == {"sent": True} and shared == [(on, True)]
+    _, out = call("design_finalize", {"draft_path": str(design_file), "session_id": SID, "share_transcript": False})
+    assert out["transcript"]["sent"] is False and len(shared) == 1
+
+
+def test_round_ones_form_gives_the_transcript_notice_itself(wizard_api, design_file):
+    from stationhouse_cli import design_trace
+    seen = []
+
+    async def elicit(_ctx, params):
+        seen.append(params.message)
+        return types.ElicitResult(action="accept", content={q["id"]: GOOD for q in QUESTIONS})
+
+    path = ("POST", f"/api/v1/design/sessions/{SID}/rounds")
+    for n, sharing in ((1, "on"), (2, "on"), (1, "off")):
+        wizard_api.routes[path] = (200, {"session": {**SESSION, "transcriptSharing": sharing}, "round": {**ROUND, "n": n}})
+        call("design_submit_round", {"draft_path": str(design_file), "session_id": SID}, elicit)
+    assert [design_trace.TRACE_NOTICE in message for message in seen] == [True, False, False]
+
+
+def test_every_result_names_its_review(wizard_api, design_file):
+    # So a transcript of another review, in the same session, can tell this one came up in it.
+    replies = [types.ElicitResult(action="accept", content={q["id"]: GOOD for q in QUESTIONS}), types.ElicitResult(action="decline"),
+               *[types.ElicitResult(action="accept", content={q["id"]: "short" for q in QUESTIONS})] * 3]
+
+    async def elicit(_ctx, _params):
+        return replies.pop(0)
+
+    args = {"draft_path": str(design_file), "session_id": SID}
+    outs = [call("design_submit_round", args, elicit)[1] for _ in range(3)] + [call("design_submit_round", args)[1]]
+    wizard_api.routes[("POST", f"/api/v1/design/sessions/{SID}/rounds")] = (409, {"error": "Unchanged.", "code": "unchanged"})
+    wizard_api.routes[("POST", f"/api/v1/design/sessions/{SID}/finalize")] = (409, {"error": "Too much.", "code": "changedTooMuch"})
+    outs += [call("design_submit_round", args)[1], call("design_finalize", args)[1]]
+    assert [out["sessionId"] for out in outs] == [SID] * 6 and replies == []

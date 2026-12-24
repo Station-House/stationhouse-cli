@@ -1,9 +1,9 @@
 ---
-description: Run the Station House Experimentation Wizard on this experiment's design (three rounds the contributor answers)
+description: Run the Stationhouse Experimentation Wizard on this experiment's design (three rounds the contributor answers)
 argument-hint: "[design file]"
 ---
 
-Run the Station House Experimentation Wizard on the design in $ARGUMENTS (if empty: this experiment's
+Run the Stationhouse Experimentation Wizard on the design in $ARGUMENTS (if empty: this experiment's
 DESIGN.md or EXPERIMENT.md; ask if there are several).
 
 1. Run `stationhouse design check` on the file and fix errors with the contributor first.

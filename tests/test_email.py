@@ -118,4 +118,4 @@ def test_an_older_server_says_it_doesnt_have_email_yet(signed_in, api, capsys):
     api.routes[("GET", PATH)] = (404, {})
     code, _, err = run(capsys, "email")
     assert code == 1
-    assert err == "error: This Station House server doesn't have `email` yet.\n"
+    assert err == "error: This Stationhouse server doesn't have `email` yet.\n"
