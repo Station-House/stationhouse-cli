@@ -321,6 +321,7 @@ def test_round_prints_the_auto_run_estimate(repo, hunt_api, capsys, monkeypatch)
     assert cli.main(["design", "round", "requests/L40-N1-001/DESIGN.md"]) == 3
     out = capsys.readouterr().out
     assert "Auto-run: eligible template(s) marin-neuron-hunt/activation-test, est $0.39 (cap $10)" in out
+    assert "names a task you've claimed. Above $2, people review it first, which takes at least three days.\n" in out
     estimate = next(c for c in hunt_api.calls if c["path"] == "/api/v1/experiments/estimate")
     files = {f["path"]: f["content"] for f in estimate["body"]["files"]}
     assert estimate["body"]["repo"] == "github:Station-House/marin-neuron-hunt"

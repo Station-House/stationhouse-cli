@@ -367,7 +367,8 @@ def auto_run_line(estimate: dict | None) -> str:
     if estimate.get("autoRunnable"):
         names = ", ".join(sorted({r["templateId"] for r in estimate["requests"] if r.get("templateId")}))
         return (f"Auto-run: eligible template(s) {names}, est ${estimate.get('totalUsd') or 0:.2f} (cap ${cap:g}). "
-                "It runs once the PR has your finalized Design-Session line and names a task you've claimed.")
+                "It runs once the PR has your finalized Design-Session line and names a task you've claimed. "
+                "Above $2, people review it first, which takes at least three days.")
     reasons = estimate.get("reasons") or []
     return "Auto-run: not eligible — " + "; ".join(reasons[:3]) + (" (and more)" if len(reasons) > 3 else "")
 
