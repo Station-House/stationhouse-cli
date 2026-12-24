@@ -73,7 +73,7 @@ def test_draft_sends_the_filled_template_and_gives_the_link_to_confirm_it(board,
     path.write_text(json.dumps(review))
     code, out, _ = run(capsys, "rounds", "draft", "--file", str(path))
     answer = fixture("review-rounds-draft")
-    assert code == 0 and "isn't a vote until you confirm it" in out and out.endswith(f"\n\n{answer['url']}\n")
+    assert code == 0 and "isn't a vote until you confirm it" in out and "will say that an agent helped prepare it" in out and out.endswith(f"\n\n{answer['url']}\n")
     listed = next(r for r in fixture("review-rounds")["rounds"] if r["sid"] == "4101")
     sent = sends(board)[-1]
     assert sent["path"] == f"{BASE}/draft" and sent["body"] == review

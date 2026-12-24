@@ -205,7 +205,7 @@ reviewedAt, reviewNote }], standings: [{ projectId, state, readyFrom }] }`.
 |---|---|---|
 | `GET /reviews` | | `rounds list`, `rounds template <round>` |
 | `POST /reviews/enroll` | `{ projectId }`; 409 says why not | `rounds signup [project]` |
-| `POST /reviews/draft` | `{ sid, window, ck, support, scores, potential, forecasts, text }` | `rounds draft --file F`: answers `{ url, confirmBy }` instead, the link where the member confirms the review. Stores nothing; 409 for a round that takes none from them |
+| `POST /reviews/draft` | `{ sid, window, ck, support, scores, potential, forecasts, text }` | `rounds draft --file F`: answers `{ url, confirmBy }` instead, the link where the member confirms the review, which is then published with the words that an agent helped prepare it. Stores nothing; 409 for a round that takes none from them |
 
 Sending a review (`POST /reviews/submit`) takes the member's browser session alone: a token gets a 403.
 

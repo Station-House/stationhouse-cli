@@ -8,6 +8,7 @@ from each member. A contributor's coding agent can prepare it; only they can sen
 The template names the round and the content under review (`ck`), so a review written about one version
 is never taken for another. The draft is in the link itself, and is stored nowhere. That they
 wrote no part of the pull request is for the contributor to state there, so it isn't in the template.
+A review sent from the link is published with the words that an agent helped prepare it.
 """
 import json
 import sys
@@ -106,7 +107,7 @@ def _time(iso: str, before: timedelta = timedelta()) -> str:
 
 def render_draft(d: dict) -> None:
     print("Draft ready. It isn't a vote until you confirm it: open this link, signed in to Stationhouse, read the review and submit it "
-          f"by {_time(d['confirmBy'])}.\n\n{d['url']}")
+          f"by {_time(d['confirmBy'])}. The published review will say that an agent helped prepare it.\n\n{d['url']}")
 
 
 def standing_line(standing: dict) -> str:

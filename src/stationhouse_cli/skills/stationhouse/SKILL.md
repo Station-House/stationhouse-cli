@@ -198,6 +198,7 @@ isn't a vote.
 4. `rounds draft --file review.json` gives a link that opens the review on the site, filled in. Give it to
    the contributor alone, with how you'd vote and why, and by when they have to confirm (`confirmBy`).
    They read it, change what they like, state that they wrote no part of the pull request, and submit.
+   Tell them that the published review will say that an agent helped prepare it, whatever they change.
 5. Later, `rounds list` says whether they reviewed it. Pass on a `reviewNote` if there is one: it can be
    something they have to fix.
 
