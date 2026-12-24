@@ -195,6 +195,20 @@ the people those routes name (tasks' owners, offers, proposers, a task's `people
 | `POST /api/admin/projects/{p}/overview-migration` (not under `/api/v1`) | `{ apply }` | `{ report: { projectId, applied, plan: { summary, about, milestones, headerLinks } \| null, about, milestones, headerLinks, earlierOverview } }`; `about`, `milestones` and `earlierOverview` are `write`, `exists` or `empty` (`earlierOverview`: `write` hides it from members, `empty` means no About, so members keep it) | `admin migrate-overview <p> [--apply]` (STA-312; a dry run without `--apply`) |
 | `DELETE /api/admin/experiments/shares/{slug}` (not under `/api/v1`) | | `{ ok: true, slug }`: deletes the spacesheep page, removes the experiment card and cover, deletes stored R2 files, and removes the share record so `/e/{slug}` returns 404 | Admin takedown button on `/e/{slug}` (STA-593) |
 
+## Experiments to review (`stationhouse rounds`)
+
+Every one of these is a 404 without the `review-rounds` flag, and, but for `draft`, answers the whole list: `{ available, practice,
+rounds: [{ sid, window, ck, projectId, projectTitle, label, title, url, author, yours, state, opensAt, closesAt, placesLeft,
+reviewedAt, reviewNote }], standings: [{ projectId, state, readyFrom }] }`.
+
+| Call | Body | Used by |
+|---|---|---|
+| `GET /reviews` | | `rounds list`, `rounds template <round>` |
+| `POST /reviews/enroll` | `{ projectId }`; 409 says why not | `rounds signup [project]` |
+| `POST /reviews/draft` | `{ sid, window, ck, support, scores, potential, forecasts, text }` | `rounds draft --file F`: answers `{ url, confirmBy }` instead, the link where the member confirms the review. Stores nothing; 409 for a round that takes none from them |
+
+Sending a review (`POST /reviews/submit`) takes the member's browser session alone: a token gets a 403.
+
 ## Incident assessments (`stationhouse assess`)
 
 The incident-assessments project's incidents are assessed blind, three people each; nobody reads any

@@ -17,7 +17,7 @@ from importlib import resources
 from pathlib import Path
 
 from . import (__version__, activity_log, assess, chat, config, design, design_trace, discussions, email_switches, explore as explore_mod, following, gate, inbox, leads, messages, pm,
-               projects, research, sessions, share as share_mod, sources, today_feed, train, updates, upgrade, versioncheck, wizard, work)
+               projects, research, rounds, sessions, share as share_mod, sources, today_feed, train, updates, upgrade, versioncheck, wizard, work)
 from .auth import (AuthError, DeviceLoginUnavailable, WrongCodeError, current_credentials, device_login,
                    is_platform_page, login, login_with_email_code, normalize_email, request_email_code, sign_out)
 from .client import ApiError, NotFound, SignInRequired, UpgradeRequired, request, signed_in
@@ -1594,6 +1594,25 @@ def cmd_design_attach_trace(args):
     return 0 if shared["sent"] else 1
 
 
+# --- experiments to review ----------------------------------------------------------------------
+
+def cmd_rounds_list(args):
+    _emit(args, rounds.listing(), rounds.render)
+
+
+def cmd_rounds_signup(args):
+    board, project = rounds.signup(args.project_id)
+    _emit(args, board, lambda d: print(rounds.standing_line(next(s for s in d["standings"] if s["projectId"] == project))))
+
+
+def cmd_rounds_template(args):
+    print(json.dumps(rounds.template(rounds.find(rounds.listing(), args.round)), indent=2, ensure_ascii=False))
+
+
+def cmd_rounds_draft(args):
+    _emit(args, rounds.draft(rounds.read_review(args.file)), rounds.render_draft)
+
+
 # --- incident assessments -----------------------------------------------------------------------
 
 def cmd_assess_list(args):
@@ -2303,6 +2322,15 @@ def build_parser():
     g.add_argument("--hook", action="store_true", help="run as a Claude Code PreToolUse hook (tool call on stdin)")
     g.add_argument("--pre-push", nargs="?", const="", default=None, metavar="REMOTE_URL", help="run as a git pre-push hook")
 
+    rdx = sub.add_parser("rounds", help="experiments open for review: say whether each should run; your coding agent can prepare the review")
+    rdsub = rdx.add_subparsers(dest="rounds_cmd", required=True)
+    add("list", cmd_rounds_list, "the experiments open for review, until when, and the ones you reviewed", under=rdsub)
+    add("signup", cmd_rounds_signup, "sign up as a reviewer on a project, once", under=rdsub).add_argument(
+        "project_id", nargs="?", metavar="project", help="project id (default: the only one with experiments to review)")
+    add("template", cmd_rounds_template, "print the review to fill in, as JSON", under=rdsub).add_argument(
+        "round", help="the round's number in `rounds list`")
+    add("draft", cmd_rounds_draft, "prepare a review: checks it, and gives the link where you confirm and send it", under=rdsub).add_argument(
+        "--file", required=True, help="the review as JSON (from `rounds template`), or - for stdin")
     asx = sub.add_parser("assess", help="incident assessments: three people assess each blind; your coding agent can help")
     asub = asx.add_subparsers(dest="assess_cmd", required=True)
     add("list", cmd_assess_list, "the incidents, how far along each is, and which you can assess", under=asub)
@@ -2494,6 +2522,8 @@ def _sign_in_to(args) -> str:
         cmd_update_show: f"read update {update}", cmd_update_post: f"post an update to {project}",
         cmd_update_edit: f"edit update {update}", cmd_update_delete: f"delete update {update}",
         # Incident assessments: the project is members' (admins', while it's admin-only) alone.
+        cmd_rounds_list: "see the experiments to review", cmd_rounds_signup: "sign up to review",
+        cmd_rounds_template: "review an experiment", cmd_rounds_draft: "review an experiment",
         cmd_assess_list: "see the incidents", cmd_assess_next: "pick an incident", cmd_assess_show: f"see incident {task}",
         cmd_assess_template: "get the assessment form", cmd_assess_submit: f"assess incident {task}",
         cmd_assess_consent: "see whether your agent's transcripts go with your assessments",
