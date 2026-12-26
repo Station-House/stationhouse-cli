@@ -391,7 +391,7 @@ that fails open) the CLI asks `GET /api/cli/version`, at most once an hour, so c
 call the platform stop too. `upgrade` still runs, since it's the fix, and so do help and `--version`,
 which print that line on stderr first. Offline, it carries on, and doesn't ask again for ten minutes. When a newer CLI is out it says so on stderr, at most once a day.
 `STATIONHOUSE_NO_VERSION_CHECK=1` skips that check (the tests set it). CLIs before 0.2.0 send no
-version header; the platform reads their version from the User-Agent instead. Setting it on production is a production database write: get Raveesh's
+version header; the platform reads their version from the User-Agent instead. Setting it on production is a production database write: get the CTO's
 OK each time.
 
 Set `STATIONHOUSE_API_URL` to point at another server (default `https://stationhouse.ai`). It must be
