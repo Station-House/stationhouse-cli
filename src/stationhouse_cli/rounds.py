@@ -50,9 +50,17 @@ def listing() -> dict:
 def signup(project: str | None) -> tuple[dict, str]:
     """The board after, and the project signed up on: the one named, or the only one listed for sign-up."""
     if not project:
-        projects = [s["projectId"] for s in listing().get("standings") or []]
-        if len(projects) != 1:
-            raise ApiError(f"Which project? {', '.join(projects)}" if projects else "No project is taking reviewer sign-ups right now.")
+        board = listing()
+        if not board.get("available"):
+            raise ApiError("The list of experiments to review isn't available right now.")
+        standings = board.get("standings") or []
+        projects = [s["projectId"] for s in standings if s["state"] == "none"]
+        if not projects:
+            if standings:
+                raise ApiError("No new project to sign up on. Check your status with stationhouse rounds list.")
+            raise ApiError("No project is taking reviewer sign-ups right now.")
+        if len(projects) > 1:
+            raise ApiError(f"Which project? {', '.join(projects)}")
         project = projects[0]
     # On stderr, so that --json stays JSON.
     print(SIGN_UP_PRIVACY + "\n", file=sys.stderr, flush=True)

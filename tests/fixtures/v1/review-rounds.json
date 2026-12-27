@@ -114,6 +114,7 @@
   "standings": [
     {
       "projectId": "practice",
+      "projectTitle": "Practice",
       "state": "none",
       "readyFrom": null
     }

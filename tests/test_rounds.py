@@ -130,3 +130,27 @@ def test_signup_before_any_round(board, capsys):
     assert PRIVACY in out
     assert "rounds template" not in out
     assert sends(board) == []
+
+
+@pytest.mark.parametrize("available,states,message", [
+    (False, [], "isn't available right now"),
+    (True, [], "No project is taking reviewer sign-ups"),
+    (True, ["ready", "registering", "failed"], "Check your status"),
+    (True, ["none", "ready", "none"], "Which project? p0, p2"),
+])
+def test_signup_without_a_single_new_project_is_read_only(board, capsys, available, states, message):
+    rows = [dict(projectId=f"p{i}", state=state, readyFrom=None) for i, state in enumerate(states)]
+    board.routes[("GET", BASE)] = (200, dict(fixture("review-rounds"), available=available, rounds=[], standings=rows))
+    code, _, err = run(capsys, "rounds", "signup")
+    assert code == 1 and message in err and PRIVACY not in err
+    assert sends(board) == []
+
+
+def test_signup_auto_selects_only_the_new_project(board, capsys):
+    listed = fixture("review-rounds")
+    listed["rounds"] = []
+    listed["standings"].extend(dict(projectId=state, state=state, readyFrom=None)
+                               for state in ["ready", "registering", "failed"])
+    board.routes[("GET", BASE)] = (200, listed)
+    assert run(capsys, "rounds", "signup")[0] == 0
+    assert [c["body"] for c in sends(board)] == [{"projectId": "practice"}]
