@@ -120,3 +120,13 @@ def test_the_platforms_refusals_are_shown(board, review, capsys, monkeypatch):
 
 def test_signed_out_says_to_sign_in(api, capsys):
     assert "Sign in to see the experiments to review: stationhouse login" in run(capsys, "rounds", "list")[2]
+
+
+def test_signup_before_any_round(board, capsys):
+    board.routes[("GET", BASE)] = (200, dict(fixture("review-rounds"), rounds=[]))
+    code, out, _ = run(capsys, "rounds", "list")
+    assert code == 0
+    assert "stationhouse rounds signup practice" in out
+    assert PRIVACY in out
+    assert "rounds template" not in out
+    assert sends(board) == []

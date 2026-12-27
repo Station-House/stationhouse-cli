@@ -48,11 +48,11 @@ def listing() -> dict:
 
 
 def signup(project: str | None) -> tuple[dict, str]:
-    """The board after, and the project signed up on: the one named, or the only one with a round listed."""
+    """The board after, and the project signed up on: the one named, or the only one listed for sign-up."""
     if not project:
         projects = [s["projectId"] for s in listing().get("standings") or []]
         if len(projects) != 1:
-            raise ApiError(f"Which project? {', '.join(projects)}" if projects else "No project has experiments to review right now.")
+            raise ApiError(f"Which project? {', '.join(projects)}" if projects else "No project is taking reviewer sign-ups right now.")
         project = projects[0]
     # On stderr, so that --json stays JSON.
     print(SIGN_UP_PRIVACY + "\n", file=sys.stderr, flush=True)
@@ -148,7 +148,6 @@ def render(board: dict) -> None:
     rounds = board.get("rounds") or []
     if not rounds:
         print("There's nothing to review right now.")
-        return
     for r in rounds:
         by = f" by {r['author']}" if r.get("author") else ""
         print(f"{r['sid']}  {r['title']}")
@@ -163,5 +162,7 @@ def render(board: dict) -> None:
         print(standing_line(standing))
     if any(s["state"] == "none" for s in standings):
         print(f"\nBefore you sign up: {SIGN_UP_PRIVACY}")
+    if not rounds:
+        return
     print("\nTo review one: stationhouse rounds template <round> > review.json, fill it in, "
           "then stationhouse rounds draft --file review.json")
