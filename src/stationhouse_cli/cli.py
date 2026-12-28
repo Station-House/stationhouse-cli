@@ -16,7 +16,7 @@ from datetime import datetime
 from importlib import resources
 from pathlib import Path
 
-from . import (__version__, activity_log, assess, chat, config, design, design_trace, discussions, email_switches, explore as explore_mod, following, gate, inbox, leads, messages, pm,
+from . import (__version__, activity_log, assess, chat, config, connect, design, design_trace, discussions, email_switches, explore as explore_mod, following, gate, inbox, leads, messages, pm,
                projects, research, rounds, sessions, share as share_mod, sources, today_feed, train, updates, upgrade, versioncheck, wizard, work)
 from .auth import (AuthError, DeviceLoginUnavailable, WrongCodeError, current_credentials, device_login,
                    is_platform_page, login, login_with_email_code, normalize_email, request_email_code, sign_out)
@@ -47,9 +47,12 @@ def _people_line(p):
 
 
 def cmd_login(args):
-    """Approve the sign-in in a browser where you're signed in to Station House (any way in: email
+    """First connects the member's coding agents to the hosted MCP server (connect.py), then signs in
+    this terminal. Approve the sign-in in a browser where you're signed in to Station House (any way in: email
     code, Google, GitHub, Hugging Face). A platform that can't do that yet, --email or --password
     signs in with the older Cognito account instead: a code emailed to you, or your password."""
+    if not args.no_mcp and connect.offered():
+        connect.connect_agents(no_browser=args.no_browser)
     if not (args.password or args.email):
         try:
             creds = device_login(lambda code: _show_device_code(code, open_browser=not args.no_browser))
@@ -2069,10 +2072,11 @@ def build_parser():
     ch = project(add("chat", cmd_chat, "talk with the Stationhouse assistant (also `stationhouse` on its own, "
                                        "or just type your question: stationhouse what could I work on?)", aliases=["ask"]))
     ch.add_argument("message", nargs="*", help="ask one question and exit, e.g. what could I work on?")
-    lg = add("login", cmd_login, "sign in: approve it in your browser, where you're signed in to Stationhouse")
+    lg = add("login", cmd_login, "connect your coding agent to Stationhouse (MCP), then sign in this terminal: approve both in your browser")
     lg.add_argument("--email", help="sign in with a code emailed to this address instead (older accounts only)")
     lg.add_argument("--password", action="store_true", help="sign in with your Stationhouse password instead (older accounts only)")
     lg.add_argument("--no-browser", action="store_true", help="print the approval link without opening a browser")
+    lg.add_argument("--no-mcp", action="store_true", help="skip connecting your coding agent; only sign in this terminal")
     add("logout", cmd_logout, "forget the stored session")
     add("whoami", cmd_whoami, "who you are signed in as")
     add("projects", cmd_projects, "the projects you can see (* = the one you're working in)")
@@ -2589,6 +2593,8 @@ def main(argv=None, questions=True):
         return 1
     except KeyboardInterrupt:
         return 130
+    if signed_in() and not getattr(args, "json", False) and args.fn not in (cmd_train, cmd_mcp, cmd_design_gate):
+        connect.tip()
     return code or 0
 
 

@@ -12,6 +12,18 @@ These commands are for you, the coding agent: each returns plain facts from the 
 `--json`), and you do the reasoning and the talking. The platform also has an assistant for people
 who type questions straight into their terminal; you don't use it, because here you are the assistant.
 
+## Use the Stationhouse MCP tools first
+
+If you have the hosted Stationhouse MCP server's tools (`work.find`, `task.context`, `task.claim`; your
+harness may write the dots as underscores), use them instead of the commands here for what they cover:
+listing projects, finding work, a task's context, claiming a task, the contributor's claims and Inbox, and
+pull requests waiting for a review. `task.claim` gives a link the contributor approves: send them to it, and
+don't claim with the CLI to get around it. Use the CLI for the rest: releasing, moving, commenting on and
+proposing tasks, and `stationhouse assess`.
+
+If you don't have them, carry on with the CLI, and tell the contributor once that running
+`stationhouse login` themselves connects you.
+
 ## Signing in
 
 Run `stationhouse whoami` first. If it says you aren't signed in, **stop and ask the human to

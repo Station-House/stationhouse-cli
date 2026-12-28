@@ -33,7 +33,7 @@ use it. Thank you to the Open Athena team for it.
 
 ```bash
 uv tool install git+https://github.com/Station-House/stationhouse-cli   # or: pip install .
-stationhouse login            # approve it in your browser: no password needed
+stationhouse login            # step 1: connect your coding agent (MCP); step 2: sign in this terminal
 stationhouse projects         # the projects you can see
 stationhouse project use <id> # the one you work in (skip it if there's only one)
 stationhouse unclaimed        # open tasks nobody is on
@@ -296,6 +296,20 @@ finished review are noted on the PR and on the platform.
 
 ## Using it from a coding agent
 
+**Start by connecting it to Stationhouse's MCP server**, `https://stationhouse.ai/mcp`. `stationhouse
+login` does it as step 1: for Claude Code and Codex, if they're installed, it asks you, adds the server
+and opens Stationhouse in your browser for you to allow it. The agent gets its own sign-in, which the
+CLI never sees and you can end under Connected agents on your profile. `login --no-mcp` skips the step,
+and so does a script. To connect one yourself:
+
+```bash
+claude mcp add --transport http --scope user stationhouse https://stationhouse.ai/mcp   # then /mcp in Claude Code
+codex mcp add stationhouse --url https://stationhouse.ai/mcp
+```
+
+The MCP server is taking over from the CLI. The CLI still does what it can't yet: releasing, moving,
+commenting on and proposing tasks, and incident assessments.
+
 ```bash
 stationhouse skills-install   # Claude Code: copies both skills to ~/.claude/skills/ (stationhouse, experiment-design)
 stationhouse agents-md        # Codex, Cursor and others: writes the same rules into ./AGENTS.md
@@ -316,7 +330,8 @@ approve the sign-in link, or handle your sign-in code or password.
 
 **You don't need a password.** Most members never had one: they joined with an emailed code, or
 with Google, GitHub or Hugging Face. `stationhouse login` signs you in the same way you sign in on
-the website:
+the website, once it has offered to connect your coding agent
+([above](#using-it-from-a-coding-agent)):
 
 - It shows a code and the link `https://stationhouse.ai/device`. Open the link in a browser
   where you're signed in to Stationhouse and type the code in. The page shows when and from where
