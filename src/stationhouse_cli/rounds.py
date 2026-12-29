@@ -21,7 +21,7 @@ BASE = "/api/v1/reviews"
 VOTES_STOP_BEFORE = timedelta(minutes=5)
 SCORE, CHANCE = "<0 to 10>", "<0 to 100, in percent>"
 # What a member reads before they sign up: the CTO's words (2026-12-24), the same on the site (`SIGN_UP_PRIVACY` in
-# src/components/review-rounds.tsx).
+# src/lib/review-rounds.ts).
 SIGN_UP_PRIVACY = (
     "Your reviews appear without your name. The engine's log records them under a code that doesn't say who you are. "
     "Only Stationhouse can read that log today. If we ever open it, people could tell which reviews come from the same person."
