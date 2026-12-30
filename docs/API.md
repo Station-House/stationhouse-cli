@@ -138,7 +138,7 @@ A task is named by its number: `{t}` is `12`, `<project>#12` (URL-encoded) or it
 | `claim <n>`, `release <n>` (`unclaim`) | `POST …/tasks/{n}/claim`, `…/release` |
 | `move <n> <state>` | `PUT …/tasks/{n}/state { state }` |
 | `comment <n> <text>` | `POST …/tasks/{n}/comments { body, replyTo? }` |
-| `propose "<title>" [--take]`, `propose --draft <n>` | `POST /projects/{p}/tasks { start: "proposed" }`, `POST …/tasks/{n}/propose` |
+| `propose "<title>" [--take]`, `propose --draft <n>` | `POST /projects/{p}/tasks { start: "proposed" }`, `POST …/tasks/{n}/propose`. The project it reads first says `tasksOpenWithoutApproval` where the task is public at once: `propose` says so before it posts |
 | `task new "<title>" [--open] [--milestone M]` | `POST /projects/{p}/tasks`, then `PUT …/milestone` |
 | `task new "<title>" --offer <who>` (leads) | the board's `POST /board/projects/{p}/tasks { start: "open", offerTo }` (below) |
 | `task proposals`, `task approve/send-back/decline/reopen/open <n>` | the list's `proposals`; `POST …/tasks/{n}/<action>` |

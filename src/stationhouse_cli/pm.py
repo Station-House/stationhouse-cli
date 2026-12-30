@@ -659,8 +659,21 @@ def move_hint(target: str, task: dict) -> str | None:
 
 # ---------------------------------------------------------------- proposals and the leads' actions (STA-323)
 
+# As the site says it (PUBLIC_AT_ONCE, src/lib/projects.ts), where a proposed task needs no lead's approval.
+PUBLIC_AT_ONCE = ("The task is public at once: anyone can read it, and no lead checks it first. It may be copied to GitHub, "
+                  "where it stays in the history even if it's changed or removed here.")
+
+
 def render_proposed(data: dict, project: str, typed: str) -> None:
+    """`propose`: what the task is now. Only a Proposed one waits for a lead."""
     t = data["task"]
+    if t["state"] != "proposed":
+        now = "It's yours: Claimed" if t["state"] == "claimed" else f"It's {STATE_LABELS.get(t['state'], t['state'])}"
+        print(f"Posted {_named(t)} in {project}. {now}, and public.")
+        if t["state"] == "open":
+            print(f"Anyone who joined can claim it, you too: stationhouse claim {typed}")
+        print(dim(f"Follow it: stationhouse task {typed}"))
+        return
     print(f"Proposed {_named(t)} in {project}.")
     if (t.get("proposal") or {}).get("willTake"):
         print("A lead approves it, sends it back with a comment, or declines it. You said you'll take it,")
@@ -674,7 +687,7 @@ def _in_milestone(t: dict) -> str:
     return f" It's in {t['milestone']['title']}." if t.get("milestone") else ""
 
 
-def render_new(data: dict, project: str, typed: str) -> None:
+def render_new(data: dict, project: str, typed: str, at_once: bool = False) -> None:
     """`task new`: a Draft (for its author, and a lead's for the leads too) or, with --open, an Open task."""
     t = data["task"]
     if t["state"] == "open":
@@ -683,7 +696,8 @@ def render_new(data: dict, project: str, typed: str) -> None:
         return
     print(f"Wrote {_named(t)} in {project}. It's a Draft.{_in_milestone(t)}")
     if t.get("can", {}).get("propose"):
-        print(dim(f"Propose it to the leads: stationhouse propose --draft {typed}"))
+        what = "Post it, public at once" if at_once else "Propose it to the leads"
+        print(dim(f"{what}: stationhouse propose --draft {typed}"))
     elif "open" in t.get("can", {}).get("states", []):
         print(dim(f"Open it: stationhouse task open {typed}"))
 

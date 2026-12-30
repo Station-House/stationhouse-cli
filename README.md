@@ -108,7 +108,7 @@ stationhouse claim 12                   # become an owner (and follow it)
 stationhouse move 12 doing              # claimed, doing, review; leads also done and open
 stationhouse comment 12 "Started on the Berg CSV."
 stationhouse release 12                 # stop being an owner (or: unclaim)
-stationhouse propose "Compare against a base model" --body-file idea.md --take
+stationhouse propose "Compare against a base model" --body-file idea.md --take   # a lead approves it; in OpenAudit it's public at once
 stationhouse mine                       # every task you own, by project
 ```
 

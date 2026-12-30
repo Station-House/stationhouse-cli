@@ -762,23 +762,35 @@ def _body(args):
     return getattr(args, "body", None) or ""
 
 
-def _task_model(project):
-    """The project's task model, or None when the platform doesn't say (an older platform)."""
+def _project_facts(project):
+    """The project as the platform describes it (its `taskModel`, …), or {} when it doesn't say (an older platform)."""
     try:
         detail = request("GET", projects.project_path(project))
     except ApiError:
-        return None
-    return (detail.get("project") or {}).get("taskModel") if isinstance(detail, dict) else None
+        return {}
+    return (detail.get("project") or {}) if isinstance(detail, dict) else {}
+
+
+def _task_model(project):
+    """The project's task model, or None when the platform doesn't say (an older platform)."""
+    return _project_facts(project).get("taskModel")
 
 
 def _pm_project(flag):
-    """The project to write a new task in; a catalog project's tasks are requested instead."""
+    """The project to write a new task in, and whether a proposed task is open and public there at once.
+    A catalog project's tasks are requested instead."""
     project = projects.resolve(flag)
-    if _task_model(project) != pm.PM:
+    facts = _project_facts(project)
+    if facts.get("taskModel") != pm.PM:
         e = ApiError(f"{project} hasn't moved to project management yet.")
         e.hint = 'Ask for a task there: stationhouse task request "<title>" -d "<why>"'
         raise e
-    return project
+    return project, facts.get("tasksOpenWithoutApproval") is True
+
+
+def _say_public(project):
+    """Before a task is posted where no lead approves it: on stderr, so --json stays JSON."""
+    print(f"Posting in {project}. {pm.PUBLIC_AT_ONCE}", file=sys.stderr, flush=True)
 
 
 def cmd_propose(args):
@@ -791,9 +803,12 @@ def cmd_propose(args):
         title = " ".join(args.title).strip()
         if not title:
             raise ApiError('Say what to propose: stationhouse propose "<title>" (or --draft <number> for a Draft you wrote).')
-        project = _pm_project(args.project)
+        project, at_once = _pm_project(args.project)
+        body = _body(args)
+        if at_once:
+            _say_public(project)
         out = request("POST", projects.project_path(project, "/tasks"),
-                      {"title": title, "body": _body(args), "start": "proposed", "willTake": args.take})
+                      {"title": title, "body": body, "start": "proposed", "willTake": args.take})
         typed = f"{project}#{out['task']['number']}" if args.project else str(out["task"]["number"])
     _emit(args, out, lambda d: pm.render_proposed(d, project, typed))
 
@@ -803,21 +818,23 @@ def cmd_task_new(args):
         # Offered on create (STA-307): leads only, an Open task, through the board's route that takes the offer.
         return leads.cmd_task_new(argparse.Namespace(**{**vars(args), "body": _body(args), "details": _details(args, editing=False)}))
     title = " ".join(args.title).strip()
-    project = _pm_project(args.project)
+    project, at_once = _pm_project(args.project)
     details = _details(args, editing=False)
     milestone = _milestone(request("GET", projects.project_path(project, "/tasks")), args.milestone) if args.milestone else None
     # A template takes copies once it's Open, so --template opens it.
     start = "open" if args.open or details.get("template") else "draft"
+    if at_once and start == "open":
+        _say_public(project)
     out = _with_details_errors(args, project, lambda: request("POST", projects.project_path(project, "/tasks"),
                                                               {"title": title, "body": _body(args), "start": start, **details}))
     typed = f"{project}#{out['task']['number']}" if args.project else str(out["task"]["number"])
-    render = (lambda d: pm.render_created(d, project, typed)) if details else (lambda d: pm.render_new(d, project, typed))
+    render = (lambda d: pm.render_created(d, project, typed)) if details else (lambda d: pm.render_new(d, project, typed, at_once))
     if milestone:
         # A second call: the task exists whatever it answers, so a failure here must say so.
         try:
             out = request("PUT", projects.project_path(project, f"/tasks/{out['task']['id']}/milestone"), {"milestoneId": milestone["id"]})
         except ApiError as e:
-            _emit(args, out, lambda d: pm.render_new(d, project, typed))
+            _emit(args, out, lambda d: pm.render_new(d, project, typed, at_once))
             what = "Draft" if out["task"]["state"] == "draft" else "task"
             failed = ApiError(f"{what} #{out['task']['number']} was created without its milestone ({milestone['title']}): {e}", e.status, e.body)
             failed.hint = f'Set it: stationhouse task milestone {typed} "{milestone["title"]}"'
@@ -1016,7 +1033,7 @@ def cmd_task_request(args):
         body["atomicUnit"] = args.atomic_unit
     project = projects.resolve(args.project)
     if _task_model(project) == pm.PM:
-        e = ApiError(f"{project} runs project management: propose the task to its leads instead.")
+        e = ApiError(f"{project} runs project management: propose the task instead.")
         e.hint = f'stationhouse propose "{title}" -b "<what and why>"'
         raise e
     out = request("POST", projects.project_path(project, "/requests"), body)
@@ -2203,11 +2220,11 @@ def build_parser():
     u = add("unassign", cmd_unassign, "leads: take an owner off a task (yourself: same as release)", task=True)
     u.add_argument("handle", help="their Hugging Face username or member id (leads: or email)")
 
-    pp = project(add("propose", cmd_propose, "propose a task to the project's leads (--take: you'll take it)"))
+    pp = project(add("propose", cmd_propose, "propose a task: in most projects a lead approves it; in some (OpenAudit) it's open and public at once (--take: you'll take it)"))
     pp.add_argument("title", nargs="*")
     _body_args(pp)
-    pp.add_argument("--take", action="store_true", help="you'll take it: once it's approved you're its owner")
-    pp.add_argument("--draft", metavar="number", help="propose a Draft you wrote instead")
+    pp.add_argument("--take", action="store_true", help="you'll take it: you're its owner once it's approved, or at once where no lead approves tasks")
+    pp.add_argument("--draft", metavar="number", help="propose a Draft you wrote instead (in OpenAudit that makes it public at once)")
 
     t = sub.add_parser("task", help="one task (`task 12`), or claim, create or request tasks")
     tsub = t.add_subparsers(dest="task_cmd", required=True)

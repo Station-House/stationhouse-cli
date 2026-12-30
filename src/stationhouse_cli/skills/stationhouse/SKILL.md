@@ -100,7 +100,11 @@ On a project-management project:
   - `tasks --json` lists them by milestone (`--state unclaimed`, `--mine`, `--milestone`).
   - `task <n> --json` shows one in full; `can.states` says where the contributor may move it.
   - `claim <n>`, `move <n> doing|review`, `comment <n> "<text>"`, `release <n>`.
-  - `propose "<title>" -b "<what and why>" [--take]` asks the leads for a new task.
+  - `propose "<title>" -b "<what and why>" [--take]` asks the leads for a new task. In some projects
+    (OpenAudit; `tasksOpenWithoutApproval` in `project show --json`) no lead approves it: it's open, or the
+    contributor's with `--take`, and **public at once**, and it may be copied to GitHub, where it stays in the
+    history. Tell the contributor that, and show them the exact title and text, before you run it. The task's
+    `state` in the answer says which it is.
   - `mine --json` lists every task they own, by project.
 - **find-work** there just lists the open tasks. Pick from `tasks --state unclaimed --json` yourself.
 - **Errors.** A refusal is the platform's message, followed by an indented hint (who owns it, which

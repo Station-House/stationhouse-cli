@@ -312,6 +312,56 @@ def test_propose_a_draft_by_its_number(marin, capsys):
     assert code == 0 and "declines it.\nFollow it" in out and marin.calls[-1]["body"] == {"willTake": False}
 
 
+OPEN_AT_ONCE = {"project": {"id": P, "taskModel": "project_management", "tasksOpenWithoutApproval": True}}
+
+
+def answer(state):
+    """What the platform answers where a proposed task needs no approval: Open or Claimed, and no proposal."""
+    out = fixture("propose")
+    out["task"].update(state=state, proposal=None)
+    return out
+
+
+def test_propose_where_no_lead_approves_says_so_before_and_after(marin, capsys):
+    marin.routes[("GET", BASE)] = (200, OPEN_AT_ONCE)
+    marin.routes[("POST", f"{BASE}/tasks")] = (201, answer("open"))
+    code, out, err = run(capsys, "propose", "Compare against a base model")
+    assert code == 0 and "public at once" in err and "may be copied to GitHub" in err
+    assert out == (
+        f'Posted #14 "Compare against a base model" in {P}. It\'s Open, and public.\n'
+        "Anyone who joined can claim it, you too: stationhouse claim 14\n"
+        "Follow it: stationhouse task 14\n")
+    # One read of the project, as before, then the task.
+    assert [c["method"] for c in marin.calls] == ["GET", "POST"]
+
+    marin.routes[("POST", f"{BASE}/tasks")] = (201, answer("claimed"))
+    code, out, err = run(capsys, "propose", "Compare against a base model", "--take", "--json")
+    assert code == 0 and "public at once" in err and json.loads(out)["task"]["state"] == "claimed"
+    code, out, _ = run(capsys, "propose", "Compare against a base model", "--take")
+    assert code == 0 and "It's yours: Claimed, and public.\n" in out and "lead approves" not in out
+
+
+def test_propose_a_draft_where_no_lead_approves_says_what_it_is_now(marin, capsys):
+    marin.routes[("POST", f"{BASE}/tasks/15/propose")] = (200, answer("open"))
+    code, out, _ = run(capsys, "propose", "--draft", "15")
+    assert code == 0 and "It's Open, and public." in out and "approves" not in out
+
+
+def test_task_new_where_no_lead_approves(marin, capsys):
+    marin.routes[("GET", BASE)] = (200, OPEN_AT_ONCE)
+    marin.routes[("POST", f"{BASE}/tasks")] = (201, fixture("task-new"))
+    code, out, err = run(capsys, "task", "new", "An idea")
+    assert code == 0 and err == "" and "Post it, public at once: stationhouse propose --draft" in out
+    _, _, err = run(capsys, "task", "new", "An idea", "--open")
+    assert "public at once" in err
+
+
+def test_propose_elsewhere_says_nothing_of_it(marin, capsys):
+    marin.routes[("POST", f"{BASE}/tasks")] = (201, fixture("propose"))
+    _, _, err = run(capsys, "propose", "Compare against a base model")
+    assert err == ""
+
+
 def test_propose_on_a_catalog_project_points_at_a_request(signed_in, api, capsys):
     api.routes[("GET", "/api/v1/projects/conspiracybench")] = (200, {"project": {"id": "conspiracybench", "taskModel": "catalog"}})
     code, _, err = run(capsys, "propose", "An idea")
@@ -323,7 +373,7 @@ def test_propose_on_a_catalog_project_points_at_a_request(signed_in, api, capsys
 def test_task_request_on_a_project_management_project_points_at_propose(marin, capsys):
     code, _, err = run(capsys, "task", "request", "An idea", "-d", "Because.")
     assert code == 1 and err == (
-        f"error: {P} runs project management: propose the task to its leads instead.\n"
+        f"error: {P} runs project management: propose the task instead.\n"
         '       stationhouse propose "An idea" -b "<what and why>"\n')
 
 
