@@ -1,6 +1,6 @@
 {
   "name": "stationhouse",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "description": "Stationhouse for Claude Code: the Experimentation Wizard (three rounds of design review the contributor answers in a form, required before an experiment push), the push gate, and the Stationhouse skills.",
   "author": { "name": "Stationhouse" },
   "homepage": "https://stationhouse.ai/wizard",
